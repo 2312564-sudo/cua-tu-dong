@@ -66,7 +66,9 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 <section id="pWifi" class="card" hidden><div class="lbl">WiFi của ESP32</div><div class="st off" id="wifiNow"><span class="dot"></span><span>Không có kết nối</span></div>
  <button id="bScanWifi" disabled>Quét WiFi xung quanh ESP32</button><div id="nets" class="mu"></div>
  <input id="ssid" placeholder="Tên WiFi"><input id="wpass" type="password" placeholder="Mật khẩu WiFi">
- <button class="o" id="bSendWifi" disabled>Gửi WiFi cho ESP32</button><div class="mu">ESP32 chỉ dùng được WiFi 2.4 GHz.</div></section>
+ <button class="o" id="bSendWifi" disabled>Gửi WiFi cho ESP32</button><div class="mu">ESP32 chỉ dùng được WiFi 2.4 GHz.</div>
+ <button class="r" id="bResetWifi" disabled>Reset WiFi (về WiFi mặc định CuaThongMinh)</button>
+ <div class="mu">ESP32 quên WiFi nhà, chỉ còn phát WiFi CuaThongMinh (mật khẩu 12345678). Reset qua Internet thì ESP32 rời Internet, muốn dùng lại phải đứng gần cửa cài lại WiFi bằng Bluetooth.</div></section>
 
 <div class="card"><div class="lbl">Nhật ký</div><pre id="log"></pre></div>
 </main>
@@ -139,10 +141,10 @@ if(!navigator.bluetooth){$('bBle').disabled=true;$('bleNote').hidden=false}
 
 // ===================== Gui lenh: Internet truoc, khong co thi Bluetooth =====================
 async function send(c,bleOk=true){
- if(cli&&cli.connected){cli.publish(T.cmd,c,{qos:(c==='CAM'||c==='SEEN')?0:1});return 'net'}
+ if(cli&&cli.connected&&(espOnline||!(bleOk&&bleOn()))){cli.publish(T.cmd,c,{qos:(c==='CAM'||c==='SEEN')?0:1});return 'net'}
  if(bleOk&&bleOn()){try{await bCmd.writeValue(new TextEncoder().encode(c));return 'ble'}catch(e){log('Gửi Bluetooth lỗi: '+e.message)}}
  return ''}
-function refresh(){const can=mqttOn()||bleOn();['bo','bc','bScanWifi','bSendWifi'].forEach(i=>$(i).disabled=!can);
+function refresh(){const can=mqttOn()||bleOn();['bo','bc','bScanWifi','bSendWifi','bResetWifi'].forEach(i=>$(i).disabled=!can);
  $('via').textContent=mqttOn()?'Lệnh đi qua Internet (EMQX).':bleOn()?'Lệnh đi qua Bluetooth.':'Chưa có đường nối tới ESP32. Đăng nhập hoặc nối Bluetooth.'}
 async function door(open){const w=await send(open?'OPEN':'CLOSE');log(w?((open?'Mở':'Đóng')+' cửa qua '+(w==='net'?'Internet':'Bluetooth')):'Chưa nối được ESP32')}
 $('bo').onclick=()=>door(true);$('bc').onclick=()=>door(false);
@@ -167,6 +169,19 @@ function checkWifi(sta,ssid,ip){if(!wantSsid)return;if(sta&&ssid===wantSsid){pop
 setInterval(()=>{if(wantSsid&&Date.now()>wantUntil){popup('Chưa kết nối được','ESP32 không vào được WiFi "'+wantSsid+'" sau 40 giây. Kiểm tra mật khẩu, hoặc mạng phải là 2.4 GHz.');wantSsid=''}},2000);
 $('bSendWifi').onclick=async()=>{const s=$('ssid').value.trim();if(!s){log('Chọn hoặc nhập tên WiFi');return}
  const w=await send('WIFI:'+s+'|'+$('wpass').value);$('wpass').value='';if(w){wantSsid=s;wantUntil=Date.now()+40000;wifiStatus('','');log('Đã gửi WiFi "'+s+'" qua '+(w==='net'?'Internet':'Bluetooth'))}};
+
+// Reset WiFi: ESP32 quen WiFi nha. Qua Internet: ESP32 bao offline roi ngat Internet. Qua Bluetooth: Bluetooth van noi.
+$('bResetWifi').onclick=async()=>{
+ const viaNet=mqttOn();
+ if(!confirm('ESP32 sẽ quên WiFi nhà và chỉ dùng WiFi mặc định CuaThongMinh.'+(viaNet?'\n\nĐang điều khiển qua Internet: sau khi reset ESP32 sẽ ngắt Internet, trang này mất kết nối tới ESP32 cho tới khi cài lại WiFi nhà (đứng gần cửa, dùng Bluetooth).':'')+'\n\nTiếp tục?'))return;
+ wantSsid='';let w='';
+ if(viaNet){cli.publish(T.cmd,'WIFIRESET',{qos:1});w='net'}
+ else if(bleOn()){try{await bCmd.writeValue(new TextEncoder().encode('WIFIRESET'));w='ble'}catch(e){log('Gửi Bluetooth lỗi: '+e.message)}}
+ if(!w){log('Chưa nối được ESP32');return}
+ log('Đã gửi lệnh reset WiFi qua '+(w==='net'?'Internet':'Bluetooth'));$('nets').innerHTML='';$('ssid').value='';
+ if(w==='net'){espOnline=false;showEsp('','','',false);refresh();
+  popup('Đã reset WiFi, đã ngắt kết nối','ESP32 đã quên WiFi nhà và rời Internet. Muốn dùng lại từ xa: đứng gần cửa, bấm Kết nối Bluetooth, vào tab WiFi gửi lại WiFi nhà.'+(bleOn()?' Bluetooth đang nối nên vẫn điều khiển được.':''))}
+ else popup('Đã reset WiFi','ESP32 đã quên WiFi nhà, giờ chỉ dùng WiFi CuaThongMinh (192.168.4.1). Bluetooth vẫn đang nối.')};
 
 // ===================== Quet mat (anh camera qua Internet) =====================
 const view=$('view'),vc=view.getContext('2d',{willReadFrequently:true}),ov=$('ov'),oc=ov.getContext('2d');
