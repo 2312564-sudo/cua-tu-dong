@@ -111,7 +111,8 @@ function onMqtt(t,m){
  const s=m.toString();
  if(t===T.state){let d;try{d=JSON.parse(s)}catch(e){return}espOnline=!!d.online;showEsp(d.door,d.ssid,d.ip,espOnline);refresh()}
  else if(t===T.faces){try{setFaces(JSON.parse(s))}catch(e){}}
- else if(t===T.scan){try{showNets(JSON.parse(s))}catch(e){}}
+ else if(t===T.scan){let d;try{d=JSON.parse(s)}catch(e){return}
+  if(Array.isArray(d)){log('Nhận kết quả quét WiFi qua Internet');showNets(d)}else scanFail(d.error||'Quét WiFi lỗi')}
  else if(t===T.reply){let r;try{r=JSON.parse(s)}catch(e){r={ok:true,msg:s}}log(r.msg);if(onReply)onReply(r)}
 }
 function showEsp(door,ssid,ip,online){
@@ -151,14 +152,30 @@ $('bo').onclick=()=>door(true);$('bc').onclick=()=>door(false);
 
 // ===================== WiFi cua ESP32 =====================
 function bars(r){return r>-55?'Sóng mạnh':r>-70?'Sóng khá':'Sóng yếu'}
-function showNets(l){const box=$('nets');box.innerHTML='';$('bScanWifi').disabled=false;
+let scanTimer=null;
+function scanFail(msg){clearTimeout(scanTimer);scanTimer=null;$('nets').textContent=msg;$('bScanWifi').disabled=!(mqttOn()||bleOn());log(msg)}
+function showNets(l){clearTimeout(scanTimer);scanTimer=null;const box=$('nets');box.innerHTML='';$('bScanWifi').disabled=false;
  if(!l.length){box.textContent='Không thấy WiFi 2.4 GHz nào.';return}box.append('Chọn WiFi:');
  l.forEach(n=>{const b=document.createElement('button');b.className='net';b.type='button';const a=document.createElement('span');a.textContent=(n.k?'Khóa · ':'Mở · ')+n.s;
   const c=document.createElement('small');c.textContent=bars(n.r)+' '+n.r+' dBm';b.append(a,c);b.onclick=()=>{$('ssid').value=n.s;$('wpass').value='';$('wpass').focus()};box.appendChild(b)})}
+// Quet WiFi qua Bluetooth: gui SCAN, cho ESP32 bao xong (toi da 10 giay) roi doc danh sach
+async function scanBle(){
+ try{await bCmd.writeValue(new TextEncoder().encode('SCAN'));log('Quét WiFi qua Bluetooth');
+  await new Promise(r=>{bleScanWait=r;setTimeout(r,10000)});bleScanWait=null;
+  const txt=new TextDecoder().decode(await bScan.readValue());
+  showNets(txt.split('\n').filter(x=>x).map(l=>{const[s,r,k]=l.split('\t');return{s,r:+r,k:k==='1'}}))}
+ catch(e){bleScanWait=null;scanFail('Quét qua Bluetooth lỗi: '+e.message)}}
+// Quet WiFi: ESP32 online qua Internet thi quet qua Internet; khong thi qua Bluetooth.
+// (Truoc day: da dang nhap la luon gui qua Internet, ke ca khi ESP32 offline -> khong bao gio co ket qua.)
 $('bScanWifi').onclick=async()=>{$('bScanWifi').disabled=true;$('nets').textContent='ESP32 đang quét, khoảng 3-5 giây...';
- if(cli&&cli.connected){send('SCAN');setTimeout(()=>{$('bScanWifi').disabled=false},10000);return}
- if(bleOn()&&bScan){await send('SCAN');await new Promise(r=>{bleScanWait=r;setTimeout(r,8000)});bleScanWait=null;
-  const txt=new TextDecoder().decode(await bScan.readValue());showNets(txt.split('\n').filter(x=>x).map(l=>{const[s,r,k]=l.split('\t');return{s,r:+r,k:k==='1'}}))}};
+ if(mqttOn()){cli.publish(T.cmd,'SCAN',{qos:1});log('Quét WiFi qua Internet');
+  clearTimeout(scanTimer);
+  scanTimer=setTimeout(async()=>{scanTimer=null;
+   if(bleOn()&&bScan){log('Không nhận được kết quả qua Internet, thử Bluetooth');await scanBle()}
+   else scanFail('Không nhận được kết quả quét qua Internet. Bấm quét lại, hoặc nối Bluetooth.')},15000);
+  return}
+ if(bleOn()&&bScan){await scanBle();return}
+ scanFail(bleOn()?'ESP32 chưa có chức năng quét qua Bluetooth. Nạp lại code mới.':'Chưa nối được ESP32. ESP32 phải online qua Internet, hoặc bấm Kết nối Bluetooth.')};
 let wantSsid='',wantUntil=0;
 // Trang thai WiFi cua ESP32: da ket noi / dang thu ket noi / khong co ket noi
 function wifiStatus(ssid,ip){const e=$('wifiNow');
