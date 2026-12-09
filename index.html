@@ -1,6 +1,8 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Cửa thông minh</title>
+<script>/* Chưa đăng nhập thì sang trang đăng nhập ngay, trang chủ không hiện ra */
+(function(){var u='',p='';try{u=localStorage.getItem('mq_user')||sessionStorage.getItem('mq_user')||'';p=localStorage.getItem('mq_pass')||sessionStorage.getItem('mq_pass')||''}catch(e){}if(!u||!p)location.replace('login.html')})();</script>
 <style>
 :root{--bg:#eef1f0;--card:#fff;--fg:#1c2422;--mu:#5e6b67;--line:#d4dbd8;--ok:#1f7a55;--bad:#a8432d;--ac:#2a5d8f;--warn:#b07d10}
 @media(prefers-color-scheme:dark){:root{--bg:#111716;--card:#1a2220;--fg:#e4ebe8;--mu:#93a29d;--line:#2c3734;--ok:#3fa77a;--bad:#d0664e;--ac:#6fa3d6;--warn:#d9a640}}
@@ -31,13 +33,8 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 #log{font-family:ui-monospace,monospace;font-size:12px;color:var(--mu);white-space:pre-wrap;max-height:110px;overflow:auto;margin:0}
 [hidden]{display:none!important}
 </style></head><body><main>
-<div><h1>Cửa thông minh</h1><div class="mu">Dùng ở bất kỳ đâu có Internet. Không có Internet thì dùng Bluetooth khi đứng gần cửa.</div></div>
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Cửa thông minh</h1><div class="mu">Dùng ở bất kỳ đâu có Internet. Không có Internet thì dùng Bluetooth khi đứng gần cửa.</div></div><button class="g" id="bLogout" style="padding:8px 12px;font-size:13px;flex:none">Đăng xuất</button></div>
 
-<div class="card" id="loginBox"><div class="lbl">Đăng nhập (tài khoản EMQX)</div>
- <input id="user" placeholder="Tên đăng nhập" autocomplete="username">
- <input id="pass" type="password" placeholder="Mật khẩu" autocomplete="current-password">
- <label class="mu"><input type="checkbox" id="remember" style="width:auto"> Nhớ đăng nhập trên máy này</label>
- <button id="bLogin">Đăng nhập</button><div class="mu" id="loginMsg"></div></div>
 
 <div class="card"><div class="lbl">Kết nối</div>
  <div class="st" id="sSrv"><span class="dot"></span><span>Internet (EMQX): chưa đăng nhập</span></div>
@@ -54,6 +51,7 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 
 <section id="pFace" class="card" hidden>
  <div id="wrap"><canvas id="view" width="320" height="240"></canvas><canvas id="ov" width="320" height="240"></canvas></div>
+ <div class="row"><select id="camSel" style="font:inherit;padding:12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--fg);min-width:0"><option value="esp">Camera cửa (ESP32)</option><option value="dev">Camera thiết bị này (mặc định)</option></select><button class="g" id="bCamList">Tìm camera</button></div>
  <div id="banner">Chưa bắt đầu</div><div class="mu" id="finfo"></div>
  <div class="row"><button id="bScanFace">Quét để mở</button><button class="g" id="bRegFace">Đăng ký mặt</button></div>
  <button class="g" id="bFlip">Ảnh bị ngược? Xoay 180 độ</button>
@@ -67,6 +65,8 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
  <button id="bScanWifi" disabled>Quét WiFi xung quanh ESP32</button><div id="nets" class="mu"></div>
  <input id="ssid" placeholder="Tên WiFi"><input id="wpass" type="password" placeholder="Mật khẩu WiFi">
  <button class="o" id="bSendWifi" disabled>Gửi WiFi cho ESP32</button><div class="mu">ESP32 chỉ dùng được WiFi 2.4 GHz.</div>
+ <button class="o" id="bTryWifi" hidden>Dừng thử kết nối</button>
+ <div class="mu" id="tryNote" hidden>Cần nối Bluetooth (đứng gần cửa) để dừng hoặc thử lại.</div>
  <button class="r" id="bResetWifi" disabled>Reset WiFi (về WiFi mặc định CuaThongMinh)</button>
  <div class="mu">ESP32 quên WiFi nhà, chỉ còn phát WiFi CuaThongMinh (mật khẩu 12345678). Reset qua Internet thì ESP32 rời Internet, muốn dùng lại phải đứng gần cửa cài lại WiFi bằng Bluetooth.</div></section>
 
@@ -92,18 +92,21 @@ $('mclose').onclick=()=>{$('modal').hidden=true};
 // ===================== Ket noi qua Internet (MQTT EMQX) =====================
 let cli=null,espOnline=false;
 function mqttOn(){return !!(cli&&cli.connected&&espOnline)}
-try{const u=localStorage.getItem('mq_user'),p=localStorage.getItem('mq_pass');if(u)$('user').value=u;if(p){$('pass').value=p;$('remember').checked=true}}catch(e){}
+function creds(){try{return{u:localStorage.getItem('mq_user')||sessionStorage.getItem('mq_user')||'',p:localStorage.getItem('mq_pass')||sessionStorage.getItem('mq_pass')||''}}catch(e){return{u:'',p:''}}}
+// Dang xuat: xoa tai khoan da luu, ngat Internet + Bluetooth, ve trang dang nhap
+function logout(why){try{['mq_user','mq_pass'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)})}catch(e){}
+ try{if(cli)cli.end(true)}catch(e){}try{if(typeof bleOn==='function'&&bleOn()){manual=true;dev.gatt.disconnect()}}catch(e){}
+ location.replace('login.html'+(why?'?'+why:''))}
 function login(){
- if(typeof mqtt==='undefined'){$('loginMsg').textContent='Không tải được thư viện. Kiểm tra Internet.';return}
- const u=$('user').value.trim(),p=$('pass').value;if(!u||!p){$('loginMsg').textContent='Nhập tên đăng nhập và mật khẩu';return}
- try{if($('remember').checked){localStorage.setItem('mq_user',u);localStorage.setItem('mq_pass',p)}else{localStorage.removeItem('mq_user');localStorage.removeItem('mq_pass')}}catch(e){}
- if(cli)cli.end(true);set('sSrv',false,'Internet (EMQX): đang đăng nhập...');$('loginMsg').textContent='';
+ if(typeof mqtt==='undefined'){set('sSrv',false,'Internet (EMQX): không tải được thư viện, kiểm tra Internet');return}
+ const c0=creds(),u=c0.u,p=c0.p;if(!u||!p){logout();return}
+ if(cli)cli.end(true);set('sSrv',false,'Internet (EMQX): đang đăng nhập...');
  cli=mqtt.connect(URL_WS,{username:u,password:p,clientId:'web-'+Math.random().toString(16).slice(2,10),reconnectPeriod:4000,connectTimeout:8000,clean:true});
- cli.on('connect',()=>{set('sSrv',true,'Internet (EMQX): đã đăng nhập');$('loginBox').hidden=true;log('Đã đăng nhập EMQX');
+ cli.on('connect',()=>{set('sSrv',true,'Internet (EMQX): đã đăng nhập');log('Đã đăng nhập EMQX');
   cli.subscribe([T.state,T.frame,T.faces,T.scan,T.reply],{qos:0});send('FACES');refresh()});
  cli.on('reconnect',()=>set('sSrv',false,'Internet (EMQX): mất kết nối, đang nối lại...'));
  cli.on('offline',()=>{set('sSrv',false,'Internet (EMQX): mất Internet');refresh()});
- cli.on('error',e=>{if(/auth|authoriz|bad user|password/i.test(e.message)){$('loginMsg').textContent='Sai tên đăng nhập hoặc mật khẩu';$('loginBox').hidden=false;set('sSrv',false,'Internet (EMQX): sai đăng nhập');cli.end(true)}else log('Lỗi EMQX: '+e.message)});
+ cli.on('error',e=>{if(/auth|authoriz|bad user|password/i.test(e.message)){logout('err=1')}else log('Lỗi EMQX: '+e.message)});
  cli.on('message',onMqtt);
 }
 function onMqtt(t,m){
@@ -122,7 +125,7 @@ function showEsp(door,ssid,ip,online){
  checkWifi(!!ip,ssid,ip)}
 
 // ===================== Ket noi Bluetooth =====================
-let dev=null,bCmd=null,bSt=null,bScan=null,manual=false,retry=0,bleScanWait=null;
+let dev=null,bCmd=null,bSt=null,bScan=null,manual=false,retry=0,bleScanWait=null,wstop=false;
 function bleOn(){return !!(bCmd&&dev&&dev.gatt.connected)}
 async function bleSetup(){const g=await dev.gatt.connect(),svc=await g.getPrimaryService(BLE.svc);
  bCmd=await svc.getCharacteristic(BLE.cmd);bSt=await svc.getCharacteristic(BLE.st);
@@ -130,7 +133,7 @@ async function bleSetup(){const g=await dev.gatt.connect(),svc=await g.getPrimar
  try{bScan=await svc.getCharacteristic(BLE.scan);await bScan.startNotifications();bScan.addEventListener('characteristicvaluechanged',()=>{if(bleScanWait)bleScanWait()})}catch(e){bScan=null}
  bleState(await bSt.readValue());retry=0;set('sBle',true,'Bluetooth: đã nối');$('bBle').textContent='Ngắt Bluetooth';log('Đã nối Bluetooth');refresh()}
 function bleState(dv){const p=new TextDecoder().decode(dv).trim().split(';'),get=k=>{const x=p.find(v=>v.startsWith(k+'='));return x?x.slice(k.length+1):''};
- const w=get('WIFI'),ip=(w&&w!=='NONE'&&w!=='WAIT')?w:'';
+ const w=get('WIFI'),ip=(w&&w!=='NONE'&&w!=='WAIT'&&w!=='STOP')?w:'';wstop=(w==='STOP');
  if(!mqttOn())showEsp(p[0],get('SSID'),ip,false);else $('dst').textContent=names[p[0]]||p[0]}
 async function bleReconnect(){if(manual||!dev)return;set('sBle',false,'Bluetooth: mất kết nối');refresh();
  if(retry>=5){log('Nối lại Bluetooth 5 lần không được');return}retry++;try{await bleSetup()}catch(e){setTimeout(bleReconnect,2000)}}
@@ -145,7 +148,7 @@ async function send(c,bleOk=true){
  if(cli&&cli.connected&&(espOnline||!(bleOk&&bleOn()))){cli.publish(T.cmd,c,{qos:(c==='CAM'||c==='SEEN')?0:1});return 'net'}
  if(bleOk&&bleOn()){try{await bCmd.writeValue(new TextEncoder().encode(c));return 'ble'}catch(e){log('Gửi Bluetooth lỗi: '+e.message)}}
  return ''}
-function refresh(){const can=mqttOn()||bleOn();['bo','bc','bScanWifi','bSendWifi','bResetWifi'].forEach(i=>$(i).disabled=!can);
+function refresh(){const can=mqttOn()||bleOn();$('bTryWifi').disabled=!bleOn();$('tryNote').hidden=$('bTryWifi').hidden||bleOn();['bo','bc','bScanWifi','bSendWifi','bResetWifi'].forEach(i=>$(i).disabled=!can);
  $('via').textContent=mqttOn()?'Lệnh đi qua Internet (EMQX).':bleOn()?'Lệnh đi qua Bluetooth.':'Chưa có đường nối tới ESP32. Đăng nhập hoặc nối Bluetooth.'}
 async function door(open){const w=await send(open?'OPEN':'CLOSE');log(w?((open?'Mở':'Đóng')+' cửa qua '+(w==='net'?'Internet':'Bluetooth')):'Chưa nối được ESP32')}
 $('bo').onclick=()=>door(true);$('bc').onclick=()=>door(false);
@@ -180,12 +183,18 @@ let wantSsid='',wantUntil=0;
 // Trang thai WiFi cua ESP32: da ket noi / dang thu ket noi / khong co ket noi
 function wifiStatus(ssid,ip){const e=$('wifiNow');
  if(ip&&ssid&&(!wantSsid||ssid===wantSsid)){e.className='st on';e.lastElementChild.textContent='Đã kết nối "'+ssid+'" (IP '+ip+')'}
+ else if(wstop&&ssid&&!wantSsid){e.className='st off';e.lastElementChild.textContent='Đã dừng thử kết nối "'+ssid+'"'}
  else if(wantSsid||ssid){e.className='st try';e.lastElementChild.textContent='Đang thử kết nối "'+(wantSsid||ssid)+'"...'}
- else{e.className='st off';e.lastElementChild.textContent='Không có kết nối'}}
+ else{e.className='st off';e.lastElementChild.textContent='Không có kết nối'}
+ // Nut dung / thu lai: chi khi ESP32 co WiFi da luu, chua noi duoc va dang nối Bluetooth (qua Internet thi ESP32 dang online, khong can dung)
+ const bt=$('bTryWifi');bt.hidden=!(ssid&&!ip);bt.disabled=!bleOn();bt.title=bleOn()?'':'Cần nối Bluetooth (đứng gần cửa)';$('tryNote').hidden=bt.hidden||bleOn();bt.textContent=wstop?('Thử kết nối lại "'+ssid+'"'):('Dừng thử kết nối "'+ssid+'"')}
 function checkWifi(sta,ssid,ip){if(!wantSsid)return;if(sta&&ssid===wantSsid){popup('Kết nối thành công','ESP32 đã vào WiFi "'+ssid+'" (IP '+ip+').');wantSsid=''}}
 setInterval(()=>{if(wantSsid&&Date.now()>wantUntil){popup('Chưa kết nối được','ESP32 không vào được WiFi "'+wantSsid+'" sau 40 giây. Kiểm tra mật khẩu, hoặc mạng phải là 2.4 GHz.');wantSsid=''}},2000);
+$('bTryWifi').onclick=async()=>{if(!bleOn()){log('Cần nối Bluetooth để dừng / thử lại');return}
+ const c=wstop?'WIFIGO':'WIFISTOP';wantSsid='';
+ try{await bCmd.writeValue(new TextEncoder().encode(c));log(c==='WIFISTOP'?'Đã gửi lệnh dừng thử kết nối WiFi':'Đã gửi lệnh thử kết nối lại WiFi')}catch(e){log('Gửi Bluetooth lỗi: '+e.message)}};
 $('bSendWifi').onclick=async()=>{const s=$('ssid').value.trim();if(!s){log('Chọn hoặc nhập tên WiFi');return}
- const w=await send('WIFI:'+s+'|'+$('wpass').value);$('wpass').value='';if(w){wantSsid=s;wantUntil=Date.now()+40000;wifiStatus('','');log('Đã gửi WiFi "'+s+'" qua '+(w==='net'?'Internet':'Bluetooth'))}};
+ const w=await send('WIFI:'+s+'|'+$('wpass').value);$('wpass').value='';if(w){wantSsid=s;wstop=false;wantUntil=Date.now()+40000;wifiStatus('','');log('Đã gửi WiFi "'+s+'" qua '+(w==='net'?'Internet':'Bluetooth'))}};
 
 // Reset WiFi: ESP32 quen WiFi nha. Qua Internet: ESP32 bao offline roi ngat Internet. Qua Bluetooth: Bluetooth van noi.
 $('bResetWifi').onclick=async()=>{
@@ -218,8 +227,36 @@ function setFaces(f){faceList=f;$('list').innerHTML=f.length?'':'<li class="mu">
 function buildMatcher(){if(typeof faceapi==='undefined')return;
  const lab=faceList.filter(x=>x.d&&x.d.length>=128&&x.d.length%128==0).map(x=>{const ds=[];for(let i=0;i<x.d.length;i+=128)ds.push(new Float32Array(x.d.slice(i,i+128)));return new faceapi.LabeledFaceDescriptors(x.name,ds)});
  matcher=lab.length?new faceapi.FaceMatcher(lab,THRESH):null}
-function camOn(){send('CAM',false);clearInterval(camTimer);camTimer=setInterval(()=>{if(!fmode)return;send('CAM',false);if(Date.now()-lastFrame>6000)$('finfo').textContent='Chưa nhận được ảnh. ESP32 có đang online không?'},5000)}
-function camOff(){fmode='';clearInterval(camTimer);camTimer=null}
+function camOnEsp(){send('CAM',false);clearInterval(camTimer);camTimer=setInterval(()=>{if(!fmode)return;send('CAM',false);if(Date.now()-lastFrame>6000)$('finfo').textContent='Chưa nhận được ảnh. ESP32 có đang online không?'},5000)}
+function camOn(){stopLocal();if(camIsLocal()){startLocal();return}camOnEsp()}
+function camOff(){fmode='';clearInterval(camTimer);camTimer=null;stopLocal()}
+// ----- Chon camera: camera cua (ESP32) hoac camera tren thiet bi nay (dien thoai / may tinh) -----
+let camStream=null,localTimer=null;const camVideo=document.createElement('video');camVideo.muted=true;camVideo.playsInline=true;
+function camIsLocal(){return $('camSel').value!=='esp'}
+function addCamOpt(v,t){const o=document.createElement('option');o.value=v;o.textContent=t;$('camSel').appendChild(o)}
+async function listCams(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.enumerateDevices){banner('Trình duyệt này không cho dùng camera (cần mở bằng https)','bad');return}
+ try{const t=await navigator.mediaDevices.getUserMedia({video:true});t.getTracks().forEach(x=>x.stop())}   // xin quyen de co ten camera
+ catch(e){banner('Chưa được cấp quyền camera: '+e.message,'bad');return}
+ const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),cur=$('camSel').value;
+ $('camSel').innerHTML='';addCamOpt('esp','Camera cửa (ESP32)');addCamOpt('dev','Camera thiết bị này (mặc định)');
+ ds.forEach((d,i)=>addCamOpt(d.deviceId,d.label||('Camera '+(i+1))));
+ if([...$('camSel').options].some(o=>o.value===cur))$('camSel').value=cur;
+ $('bFlip').hidden=camIsLocal();banner('Tìm thấy '+ds.length+' camera trên thiết bị này. Chọn camera rồi bấm Quét','ok')}
+function stopLocal(){clearInterval(localTimer);localTimer=null;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}camVideo.srcObject=null}
+async function startLocal(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){banner('Trình duyệt này không cho dùng camera (cần mở bằng https)','bad');fmode='';return}
+ const v=$('camSel').value,c={width:{ideal:640},height:{ideal:480}};if(v==='dev')c.facingMode='user';else c.deviceId={exact:v};
+ try{camStream=await navigator.mediaDevices.getUserMedia({video:c});camVideo.srcObject=camStream;await camVideo.play()}
+ catch(e){banner('Không mở được camera: '+e.message,'bad');fmode='';stopLocal();return}
+ $('finfo').textContent='Đang dùng camera trên thiết bị này';localTimer=setInterval(localFrame,350)}
+async function localFrame(){if(!fmode||!camVideo.videoWidth)return;
+ const w=320,h=Math.round(320*camVideo.videoHeight/camVideo.videoWidth);
+ if(view.width!==w||view.height!==h){view.width=ov.width=w;view.height=ov.height=h}
+ vc.drawImage(camVideo,0,0,w,h);
+ if(!busy&&faceReady){busy=true;try{await analyze()}catch(e){$('finfo').textContent='Lỗi: '+e.message}busy=false}}
+$('bCamList').onclick=listCams;
+$('camSel').onchange=()=>{$('bFlip').hidden=camIsLocal();if(fmode)camOn()};
 async function startScanFace(){if(!(cli&&cli.connected)){banner('Cần đăng nhập Internet để quét mặt','bad');return}if(!await loadModels())return;
  fmode='scan';$('pinBox').hidden=true;$('regBox').hidden=true;banner('Đang quét... nhìn vào camera');camOn()}
 function startRegFace(){if(!(cli&&cli.connected)){banner('Cần đăng nhập Internet để đăng ký mặt','bad');return}
@@ -263,8 +300,8 @@ async function analyze(){const det=await faceapi.detectSingleFace(view,opt);
 // ===================== Tab =====================
 function tab(n){['Door','Face','Wifi'].forEach(k=>{$('p'+k).hidden=k!==n;$('t'+k).className=k===n?'sel':''});if(n!=='Face')camOff()}
 $('tDoor').onclick=()=>tab('Door');$('tFace').onclick=()=>tab('Face');$('tWifi').onclick=()=>tab('Wifi');
-$('bLogin').onclick=login;$('pass').addEventListener('keydown',e=>{if(e.key==='Enter')login()});
+$('bLogout').onclick=()=>{if(confirm('Đăng xuất? Sẽ ngắt Internet và Bluetooth, phải đăng nhập lại để dùng.'))logout()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)camOff()});
-if($('user').value&&$('pass').value)login();
+login();
 refresh();
 </script></body></html>
