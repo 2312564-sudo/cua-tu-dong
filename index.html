@@ -243,18 +243,21 @@ async function listCams(){
  ds.forEach((d,i)=>addCamOpt(d.deviceId,d.label||('Camera '+(i+1))));
  if([...$('camSel').options].some(o=>o.value===cur))$('camSel').value=cur;
  $('bFlip').hidden=camIsLocal();banner('Tìm thấy '+ds.length+' camera trên thiết bị này. Chọn camera rồi bấm Quét','ok')}
-function stopLocal(){clearInterval(localTimer);localTimer=null;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}camVideo.srcObject=null}
+function stopLocal(){localRun=false;clearInterval(localTimer);localTimer=null;if(camStream){camStream.getTracks().forEach(t=>t.stop());camStream=null}camVideo.srcObject=null}
 async function startLocal(){
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){banner('Trình duyệt này không cho dùng camera (cần mở bằng https)','bad');fmode='';return}
- const v=$('camSel').value,c={width:{ideal:640},height:{ideal:480}};if(v==='dev')c.facingMode='user';else c.deviceId={exact:v};
+ const v=$('camSel').value,c={width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}};if(v==='dev')c.facingMode='user';else c.deviceId={exact:v};
  try{camStream=await navigator.mediaDevices.getUserMedia({video:c});camVideo.srcObject=camStream;await camVideo.play()}
  catch(e){banner('Không mở được camera: '+e.message,'bad');fmode='';stopLocal();return}
- $('finfo').textContent='Đang dùng camera trên thiết bị này';localTimer=setInterval(localFrame,350)}
-async function localFrame(){if(!fmode||!camVideo.videoWidth)return;
- const w=320,h=Math.round(320*camVideo.videoHeight/camVideo.videoWidth);
+ $('finfo').textContent='Đang dùng camera trên thiết bị này';localLoop()}
+let localRun=false,fpsN=0,fpsT=0;
+function localLoop(){localRun=true;fpsN=0;fpsT=Date.now();const step=()=>{if(!localRun)return;localFrame();if(camVideo.requestVideoFrameCallback)camVideo.requestVideoFrameCallback(step);else requestAnimationFrame(step)};step()}
+function localFrame(){if(!fmode||!camVideo.videoWidth)return;
+ const w=Math.min(640,camVideo.videoWidth),h=Math.round(w*camVideo.videoHeight/camVideo.videoWidth);
  if(view.width!==w||view.height!==h){view.width=ov.width=w;view.height=ov.height=h}
- vc.drawImage(camVideo,0,0,w,h);
- if(!busy&&faceReady){busy=true;try{await analyze()}catch(e){$('finfo').textContent='Lỗi: '+e.message}busy=false}}
+ vc.drawImage(camVideo,0,0,w,h);fpsN++;const dt=Date.now()-fpsT;
+ if(dt>=1000){$('finfo').textContent='Camera thiết bị này: '+Math.round(fpsN*1000/dt)+' ảnh/giây';fpsN=0;fpsT=Date.now()}
+ if(!busy&&faceReady){busy=true;analyze().catch(e=>{$('finfo').textContent='Lỗi: '+e.message}).finally(()=>{busy=false})}}
 $('bCamList').onclick=listCams;
 $('camSel').onchange=()=>{$('bFlip').hidden=camIsLocal();if(fmode)camOn()};
 async function startScanFace(){if(!(cli&&cli.connected)){banner('Cần đăng nhập Internet để quét mặt','bad');return}if(!await loadModels())return;
