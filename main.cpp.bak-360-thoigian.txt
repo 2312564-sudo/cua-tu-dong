@@ -1,0 +1,116 @@
+#include <Arduino.h>
+#include <ESP32Servo.h>
+
+// Servo 360 do (quay lien tuc): do rong xung quyet dinh chieu va toc do quay,
+// khong quyet dinh goc. 1500 us = dung, > 1500 quay mot chieu, < 1500 quay chieu nguoc lai.
+// Vi vay cua duoc dieu khien bang thoi gian quay.
+
+constexpr int SERVO_PIN = 21;
+constexpr int BUTTON_PIN = 1;
+
+// ===== Thong so can chinh tren servo that =====
+constexpr int SERVO_STOP_US = 1500;        // xung dung
+constexpr int SERVO_SPEED_US = 300;        // do lech so voi xung dung (100..500), cang lon cang nhanh
+constexpr bool OPEN_IS_CLOCKWISE = true;   // doi thanh false neu cua mo sai chieu
+constexpr unsigned long OPEN_TIME_MS = 600; // thoi gian quay de cua mo het (chinh theo co cau cua)
+// ==============================================
+
+constexpr unsigned long BUTTON_DEBOUNCE_MS = 40;
+
+Servo doorServo;
+
+// Vi tri uoc tinh cua cua, tinh bang ms quay: 0 = dong, OPEN_TIME_MS = mo.
+long doorPositionMs = 0;
+bool targetOpen = false;
+int motorDir = 0;               // +1 dang mo, -1 dang dong, 0 dung
+unsigned long lastMotorTick = 0;
+
+int lastButtonReading = HIGH;
+int stableButtonState = HIGH;
+unsigned long buttonChangedAt = 0;
+
+void motorRun(int dir) {
+  if (dir == motorDir) return;
+
+  if (dir == 0) {
+    doorServo.writeMicroseconds(SERVO_STOP_US);
+    delay(20);
+    doorServo.detach();  // ngat xung de servo 360 dung han, khong bi troi
+    motorDir = 0;
+    Serial.printf("Cua da %s\n", targetOpen ? "MO" : "DONG");
+    return;
+  }
+
+  if (!doorServo.attached()) {
+    doorServo.setPeriodHertz(50);
+    doorServo.attach(SERVO_PIN, 500, 2500);
+    if (!doorServo.attached()) {
+      Serial.printf("Loi: khong the khoi tao servo GPIO%d.\n", SERVO_PIN);
+      return;
+    }
+  }
+
+  const int sign = OPEN_IS_CLOCKWISE ? 1 : -1;
+  doorServo.writeMicroseconds(SERVO_STOP_US + dir * sign * SERVO_SPEED_US);
+  motorDir = dir;
+  lastMotorTick = millis();
+  Serial.printf("Dang %s cua...\n", dir > 0 ? "mo" : "dong");
+}
+
+void updateMotor() {
+  if (motorDir != 0) {
+    const unsigned long now = millis();
+    doorPositionMs += motorDir * (long)(now - lastMotorTick);
+    lastMotorTick = now;
+  }
+
+  const long targetMs = targetOpen ? (long)OPEN_TIME_MS : 0;
+  if (targetOpen && doorPositionMs < targetMs) {
+    motorRun(+1);
+  } else if (!targetOpen && doorPositionMs > targetMs) {
+    motorRun(-1);
+  } else {
+    doorPositionMs = targetMs;
+    motorRun(0);
+  }
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  // ESP32Servo can cap timer PWM truoc khi attach
+  ESP32PWM::allocateTimer(0);
+  ESP32PWM::allocateTimer(1);
+
+  // Khi bat nguon coi nhu cua dang dong, servo dung yen
+  doorPositionMs = 0;
+  targetOpen = false;
+
+  stableButtonState = digitalRead(BUTTON_PIN);
+  lastButtonReading = stableButtonState;
+  buttonChangedAt = millis();
+  Serial.printf("Nut GPIO%d va servo 360 GPIO%d san sang.\n", BUTTON_PIN, SERVO_PIN);
+}
+
+void loop() {
+  const unsigned long now = millis();
+  const int buttonReading = digitalRead(BUTTON_PIN);
+
+  if (buttonReading != lastButtonReading) {
+    lastButtonReading = buttonReading;
+    buttonChangedAt = now;
+  }
+
+  if (now - buttonChangedAt >= BUTTON_DEBOUNCE_MS &&
+      buttonReading != stableButtonState) {
+    stableButtonState = buttonReading;
+    if (stableButtonState == LOW) {
+      // Bam nut khi cua dang chay thi doi chieu ngay
+      targetOpen = !targetOpen;
+    }
+  }
+
+  updateMotor();
+  delay(5);
+}

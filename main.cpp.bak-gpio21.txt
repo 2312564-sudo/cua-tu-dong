@@ -1,0 +1,82 @@
+#include <Arduino.h>
+
+constexpr int SERVO_PIN = 21;
+constexpr int BUTTON_PIN = 1;
+constexpr int DOOR_OPEN_ANGLE = 90;
+constexpr int DOOR_CLOSED_ANGLE = 0;
+constexpr unsigned long BUTTON_DEBOUNCE_MS = 40;
+
+// Servo SG90: chu ky 20 ms (50 Hz), xung 500 us = 0 do, 2400 us = 180 do.
+constexpr int SERVO_FREQ_HZ = 50;
+constexpr int SERVO_RES_BITS = 14;
+constexpr int SERVO_CHANNEL = 0;
+constexpr int SERVO_MIN_US = 500;
+constexpr int SERVO_MAX_US = 2400;
+constexpr int SERVO_PERIOD_US = 1000000 / SERVO_FREQ_HZ;
+
+bool doorOpen = false;
+int lastButtonReading = HIGH;
+int stableButtonState = HIGH;
+unsigned long buttonChangedAt = 0;
+
+void servoWriteAngle(int angle) {
+  angle = constrain(angle, 0, 180);
+  const int pulseUs = map(angle, 0, 180, SERVO_MIN_US, SERVO_MAX_US);
+  const uint32_t maxDuty = (1UL << SERVO_RES_BITS) - 1;
+  const uint32_t duty = (uint32_t)pulseUs * maxDuty / SERVO_PERIOD_US;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(SERVO_PIN, duty);
+#else
+  ledcWrite(SERVO_CHANNEL, duty);
+#endif
+  Serial.printf("Servo %d do (xung %d us)\n", angle, pulseUs);
+}
+
+void setDoor(bool open) {
+  doorOpen = open;
+  servoWriteAngle(open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE);
+  Serial.printf("Cua %s\n", open ? "MO" : "DONG");
+}
+
+void setup() {
+  Serial.begin(115200);
+
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  stableButtonState = digitalRead(BUTTON_PIN);
+  lastButtonReading = stableButtonState;
+  buttonChangedAt = millis();
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  if (!ledcAttachChannel(SERVO_PIN, SERVO_FREQ_HZ, SERVO_RES_BITS, SERVO_CHANNEL)) {
+    Serial.printf("Loi: khong the khoi tao PWM tren GPIO%d.\n", SERVO_PIN);
+    return;
+  }
+#else
+  if (ledcSetup(SERVO_CHANNEL, SERVO_FREQ_HZ, SERVO_RES_BITS) == 0) {
+    Serial.printf("Loi: khong the khoi tao PWM tren GPIO%d.\n", SERVO_PIN);
+    return;
+  }
+  ledcAttachPin(SERVO_PIN, SERVO_CHANNEL);
+#endif
+
+  setDoor(false);
+  Serial.printf("Nut GPIO%d va servo GPIO%d san sang.\n", BUTTON_PIN, SERVO_PIN);
+}
+
+void loop() {
+  const unsigned long now = millis();
+  const int buttonReading = digitalRead(BUTTON_PIN);
+
+  if (buttonReading != lastButtonReading) {
+    lastButtonReading = buttonReading;
+    buttonChangedAt = now;
+  }
+
+  if (now - buttonChangedAt >= BUTTON_DEBOUNCE_MS &&
+      buttonReading != stableButtonState) {
+    stableButtonState = buttonReading;
+    if (stableButtonState == LOW) {
+      setDoor(!doorOpen);
+    }
+  }
+}

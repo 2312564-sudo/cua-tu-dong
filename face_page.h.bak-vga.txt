@@ -1,0 +1,74 @@
+#pragma once
+// Trang quet mat. Mo tai http://<ESP32>/face tren bat ky may nao co trinh duyet.
+// Thu vien nhan dien (face-api) va mo hinh tai tu Internet lan dau, trinh duyet tu luu lai.
+const char FACE_PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Quet mat mo cua</title>
+<style>body{font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:12px;background:#f4f4f2;color:#222}
+h1{font-size:20px;margin:6px 0}.card{background:#fff;border-radius:12px;padding:12px;margin:10px 0}
+#wrap{position:relative}#cam{width:100%;border-radius:8px;background:#000;display:block}
+#ov{position:absolute;left:0;top:0;width:100%;height:100%}
+.st{font-size:20px;font-weight:600;text-align:center;margin:8px 0}
+button{width:100%;padding:13px;font-size:16px;border:0;border-radius:10px;margin:5px 0;color:#fff;background:#2a5d8f}
+.g{background:#555}.r{background:#a63d2b}input{width:100%;padding:10px;margin:4px 0;box-sizing:border-box;font-size:16px}
+li{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #eee}
+li button{width:auto;padding:6px 12px;margin:0;font-size:14px}small{color:#666}a{color:#2a5d8f}</style></head><body>
+<h1>Quet mat mo cua</h1><a href="/">Ve trang dieu khien</a>
+<div class="card"><div id="wrap"><img id="cam" crossorigin="anonymous" alt="camera"><canvas id="ov"></canvas></div>
+<div class="st" id="st">Dang tai mo hinh nhan dien...</div><small id="info"></small></div>
+<div class="card"><b>Che do</b>
+<button id="bScan" onclick="setMode('scan')">Quet mat de mo cua</button>
+<button class="g" id="bReg" onclick="setMode('reg')">Dang ky guong mat moi</button></div>
+<div class="card" id="regBox" style="display:none"><b>Dang ky</b>
+<input id="nm" placeholder="Ten nguoi (vd: Thien)"><input id="pin" placeholder="Ma PIN quan tri" type="password">
+<button onclick="capture()">Chup mau (<span id="cnt">0</span>/5)</button>
+<button class="g" onclick="saveFace()">Luu guong mat</button><small>Nhin thang camera, du sang. Chup 5 mau, moi mau nghieng dau nhe.</small></div>
+<div class="card"><b>Guong mat da dang ky</b><ul id="list" style="list-style:none;padding:0"></ul></div>
+<script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script>
+const MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model';
+const THRESH=0.5, NEED=3, COOLDOWN=8000;
+let mode='scan',ready=false,matcher=null,faces=[],samples=[],hits={},lastUnlock=0,busy=false,lastDesc=null;
+const $=i=>document.getElementById(i),cam=$('cam'),ov=$('ov');
+function st(t){$('st').textContent=t}
+function setMode(m){mode=m;$('regBox').style.display=m=='reg'?'block':'none';samples=[];$('cnt').textContent=0;
+ st(m=='scan'?'Dang quet...':'Che do dang ky: nhin vao camera')}
+async function loadFaces(){try{faces=await (await fetch('/faces')).json()}catch(e){faces=[]}
+ $('list').innerHTML=faces.length?'':'<small>Chua co ai</small>';
+ faces.forEach(f=>{const li=document.createElement('li');li.innerHTML='<span>'+f.name+'</span>';
+  const b=document.createElement('button');b.className='r';b.textContent='Xoa';b.onclick=()=>delFace(f.name);li.appendChild(b);$('list').appendChild(li)});
+ const lab=faces.filter(f=>f.d&&f.d.length==128).map(f=>new faceapi.LabeledFaceDescriptors(f.name,[new Float32Array(f.d)]));
+ matcher=lab.length?new faceapi.FaceMatcher(lab,THRESH):null}
+async function delFace(n){const pin=$('pin').value||'';
+ if(!pin){st('Nhap ma PIN o muc Dang ky truoc khi xoa');setMode('reg');return}
+ const r=await (await fetch('/faces/del',{method:'POST',body:new URLSearchParams({name:n,pin})})).json();
+ st(r.ok?'Da xoa '+n:'Sai PIN');loadFaces()}
+function capture(){if(!lastDesc){st('Chua thay mat, nhin thang camera');return}
+ samples.push(Array.from(lastDesc));$('cnt').textContent=samples.length;st('Da chup mau '+samples.length)}
+async function saveFace(){const n=$('nm').value.trim(),pin=$('pin').value;
+ if(!n){st('Nhap ten truoc');return} if(samples.length<3){st('Can it nhat 3 mau');return}
+ const avg=new Array(128).fill(0);samples.forEach(s=>s.forEach((v,i)=>avg[i]+=v/samples.length));
+ const r=await (await fetch('/faces/add',{method:'POST',body:new URLSearchParams({name:n,pin,d:avg.map(v=>v.toFixed(5)).join(',')})})).json();
+ st(r.ok?'Da luu '+n:(r.msg||'Luu loi'));if(r.ok){samples=[];$('cnt').textContent=0;loadFaces()}}
+async function unlock(name){lastUnlock=Date.now();st('Dung: '+name+'. Dang mo cua...');
+ try{const r=await (await fetch('/face/unlock',{method:'POST',body:new URLSearchParams({name})})).json();
+  st(r.ok?'Da mo cua cho '+name:r.msg)}catch(e){st('Khong gui duoc lenh mo cua')}}
+function nextFrame(){cam.src='/capture?t='+Date.now()}
+cam.onerror=()=>{$('info').textContent='Khong lay duoc anh camera. Kiem tra cap camera, dang thu lai...';setTimeout(nextFrame,1500)};
+cam.onload=async()=>{$('info').textContent='';if(!ready||busy){setTimeout(nextFrame,300);return}busy=true;
+ try{const d=await faceapi.detectSingleFace(cam,new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5})).withFaceLandmarks(true).withFaceDescriptor();
+  ov.width=cam.naturalWidth;ov.height=cam.naturalHeight;const c=ov.getContext('2d');c.clearRect(0,0,ov.width,ov.height);
+  lastDesc=d?d.descriptor:null;
+  if(d){const b=d.detection.box;let label='';
+   if(mode=='scan'){if(!matcher){st('Chua dang ky guong mat nao')}else{const m=matcher.findBestMatch(d.descriptor);label=m.label;
+     if(m.label!=='unknown'){hits[m.label]=(hits[m.label]||0)+1;st('Nhan ra '+m.label+' ('+(1-m.distance).toFixed(2)+')');
+      if(hits[m.label]>=NEED&&Date.now()-lastUnlock>COOLDOWN){hits={};unlock(m.label)}}else{hits={};label='La';st('Khong nhan ra')}}}
+   c.strokeStyle=label&&label!=='La'?'#1d7a52':'#d9a400';c.lineWidth=3;c.strokeRect(b.x,b.y,b.width,b.height);
+   if(label){c.fillStyle=c.strokeStyle;c.font='20px sans-serif';c.fillText(label,b.x,b.y-6)}}
+  else{hits={};if(mode=='scan'&&Date.now()-lastUnlock>3000)st('Khong thay mat')}}
+ catch(e){$('info').textContent='Loi nhan dien: '+e.message}
+ busy=false;setTimeout(nextFrame,150)};
+(async()=>{if(typeof faceapi==='undefined'){st('Khong tai duoc thu vien. May nay can Internet lan dau.');nextFrame();return}
+ try{await faceapi.nets.tinyFaceDetector.loadFromUri(MODEL);await faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL);
+  await faceapi.nets.faceRecognitionNet.loadFromUri(MODEL);ready=true;await loadFaces();setMode('scan')}
+ catch(e){st('Khong tai duoc mo hinh: '+e.message)}nextFrame()})();
+</script></body></html>)HTML";

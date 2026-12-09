@@ -1,0 +1,76 @@
+#include <Arduino.h>
+
+// Servo SG90 180 do, dieu khien bang PWM LEDC 50 Hz.
+// Bam nut lan 1: mo cua (90 do). Bam lan 2: dong cua (0 do).
+// Nut noi GPIO1 va GND, dung dien tro keo len noi (INPUT_PULLUP).
+
+constexpr int SERVO_PIN = 21;
+constexpr int SERVO_PIN2 = 47;  // xuat them o 47 phong khi day vang cam lech 1 lo
+constexpr int BUTTON_PIN = 1;
+constexpr int DOOR_CLOSED_ANGLE = 0;
+constexpr int DOOR_OPEN_ANGLE = 90;
+constexpr unsigned long LOCKOUT_MS = 250;  // chong doi phim sau moi lan bam
+
+constexpr int PWM_CHANNEL = 0;
+constexpr int PWM_FREQ = 50;          // chu ky 20 ms
+constexpr int PWM_BITS = 14;          // 0..16383
+constexpr int PULSE_MIN_US = 500;     // 0 do
+constexpr int PULSE_MAX_US = 2400;    // 180 do
+
+bool doorOpen = false;
+int lastReading = HIGH;
+unsigned long lastToggleAt = 0;
+
+void servoWrite(int angle) {
+  int us = map(angle, 0, 180, PULSE_MIN_US, PULSE_MAX_US);
+  uint32_t duty = (uint32_t)us * ((1 << PWM_BITS) - 1) / 20000;
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(SERVO_PIN, duty);
+  ledcWrite(SERVO_PIN2, duty);
+#else
+  ledcWrite(PWM_CHANNEL, duty);
+#endif
+}
+
+void setDoor(bool open) {
+  doorOpen = open;
+  int angle = open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE;
+  servoWrite(angle);
+  Serial.printf("Cua %s (%d do)\n", open ? "MO" : "DONG", angle);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(SERVO_PIN, PWM_FREQ, PWM_BITS);
+  ledcAttach(SERVO_PIN2, PWM_FREQ, PWM_BITS);
+#else
+  ledcSetup(PWM_CHANNEL, PWM_FREQ, PWM_BITS);
+  ledcAttachPin(SERVO_PIN, PWM_CHANNEL);
+  ledcAttachPin(SERVO_PIN2, PWM_CHANNEL);
+#endif
+
+  // Quet thu khi khoi dong: servo phai quay 0 -> 180 -> 0
+  Serial.println("Quet thu servo 0 -> 180 -> 0");
+  for (int a = 0; a <= 180; a += 10) { servoWrite(a); delay(60); }
+  for (int a = 180; a >= 0; a -= 10) { servoWrite(a); delay(60); }
+
+  setDoor(false);
+  lastReading = digitalRead(BUTTON_PIN);
+  Serial.printf("Nut GPIO%d va servo GPIO%d san sang.\n", BUTTON_PIN, SERVO_PIN);
+}
+
+void loop() {
+  int reading = digitalRead(BUTTON_PIN);
+  unsigned long now = millis();
+
+  // Bat canh xuong (vua nhan nut), bo qua cac lan doi trong LOCKOUT_MS
+  if (reading == LOW && lastReading == HIGH && now - lastToggleAt > LOCKOUT_MS) {
+    lastToggleAt = now;
+    setDoor(!doorOpen);
+  }
+  lastReading = reading;
+  delay(2);
+}

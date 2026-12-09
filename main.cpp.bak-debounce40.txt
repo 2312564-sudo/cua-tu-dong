@@ -1,0 +1,71 @@
+#include <Arduino.h>
+#include <ESP32Servo.h>
+
+// Servo SG90 loai 180 do: xung quyet dinh goc.
+// Bam nut lan 1: mo cua (90 do). Bam lan 2: dong cua (0 do).
+
+constexpr int SERVO_PIN = 21;
+constexpr int BUTTON_PIN = 1;
+constexpr int DOOR_CLOSED_ANGLE = 0;
+constexpr int DOOR_OPEN_ANGLE = 90;
+constexpr unsigned long BUTTON_DEBOUNCE_MS = 40;
+
+Servo doorServo;
+bool doorOpen = false;
+int lastButtonReading = HIGH;
+int stableButtonState = HIGH;
+unsigned long buttonChangedAt = 0;
+
+void setDoor(bool open) {
+  doorOpen = open;
+  doorServo.write(open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE);
+  Serial.printf("Cua %s (%d do)\n", open ? "MO" : "DONG",
+                open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  ESP32PWM::allocateTimer(0);
+  doorServo.setPeriodHertz(50);
+  doorServo.attach(SERVO_PIN, 500, 2400);
+  if (!doorServo.attached()) {
+    Serial.printf("Loi: khong the khoi tao servo GPIO%d.\n", SERVO_PIN);
+  }
+
+  // Quet thu khi khoi dong de kiem tra servo
+  Serial.println("Quet thu servo: 0 -> 90 -> 0");
+  doorServo.write(0);
+  delay(600);
+  doorServo.write(90);
+  delay(600);
+  doorServo.write(0);
+  delay(600);
+
+  setDoor(false);
+  stableButtonState = digitalRead(BUTTON_PIN);
+  lastButtonReading = stableButtonState;
+  buttonChangedAt = millis();
+  Serial.printf("Nut GPIO%d va servo GPIO%d san sang.\n", BUTTON_PIN, SERVO_PIN);
+}
+
+void loop() {
+  const unsigned long now = millis();
+  const int buttonReading = digitalRead(BUTTON_PIN);
+
+  if (buttonReading != lastButtonReading) {
+    lastButtonReading = buttonReading;
+    buttonChangedAt = now;
+  }
+
+  if (now - buttonChangedAt >= BUTTON_DEBOUNCE_MS &&
+      buttonReading != stableButtonState) {
+    stableButtonState = buttonReading;
+    if (stableButtonState == LOW) {
+      setDoor(!doorOpen);
+    }
+  }
+
+  delay(5);
+}

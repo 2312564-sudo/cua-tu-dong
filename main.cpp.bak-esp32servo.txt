@@ -1,0 +1,49 @@
+#include <Arduino.h>
+#include <ESP32Servo.h>
+
+// Servo SG90 180 do. Bam nut lan 1: mo cua (90 do). Bam lan 2: dong cua (0 do).
+// Nut noi GPIO1 va GND, dung dien tro keo len noi (INPUT_PULLUP).
+
+constexpr int SERVO_PIN = 21;
+constexpr int BUTTON_PIN = 1;
+constexpr int DOOR_CLOSED_ANGLE = 0;
+constexpr int DOOR_OPEN_ANGLE = 90;
+constexpr unsigned long LOCKOUT_MS = 250;  // chong doi phim sau moi lan bam
+
+Servo doorServo;
+bool doorOpen = false;
+int lastReading = HIGH;
+unsigned long lastToggleAt = 0;
+
+void setDoor(bool open) {
+  doorOpen = open;
+  doorServo.write(open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE);
+  Serial.printf("Cua %s (%d do)\n", open ? "MO" : "DONG",
+                open ? DOOR_OPEN_ANGLE : DOOR_CLOSED_ANGLE);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+  ESP32PWM::allocateTimer(0);
+  doorServo.setPeriodHertz(50);
+  doorServo.attach(SERVO_PIN, 500, 2400);
+
+  setDoor(false);
+  lastReading = digitalRead(BUTTON_PIN);
+  Serial.printf("Nut GPIO%d va servo GPIO%d san sang.\n", BUTTON_PIN, SERVO_PIN);
+}
+
+void loop() {
+  int reading = digitalRead(BUTTON_PIN);
+  unsigned long now = millis();
+
+  // Bat canh xuong (vua nhan nut), bo qua cac lan doi trong LOCKOUT_MS
+  if (reading == LOW && lastReading == HIGH && now - lastToggleAt > LOCKOUT_MS) {
+    lastToggleAt = now;
+    setDoor(!doorOpen);
+  }
+  lastReading = reading;
+  delay(2);
+}

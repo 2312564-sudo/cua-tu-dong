@@ -1,0 +1,43 @@
+#include <Arduino.h>
+
+// CODE TEST: phat cung mot xung servo ra NHIEU CHAN cung luc.
+// Neu day tin hieu servo cam lech hang, servo van nhan duoc xung.
+// Bo qua cac chan khong duoc dung: 0,3,45,46 (khoi dong), 19,20 (USB),
+// 35,36,37 (PSRAM), 43,44 (UART), 1 (nut bam), 48 (LED).
+const int PINS[] = {21, 47, 14, 13, 12, 11, 10, 9, 8, 18, 17, 16, 15, 7, 6, 5, 4, 2, 38, 39, 40, 41, 42};
+constexpr int SERVO_FREQ_HZ = 50;
+constexpr int SERVO_RES_BITS = 14;
+constexpr int SERVO_CHANNEL = 0;
+constexpr int SERVO_PERIOD_US = 1000000 / SERVO_FREQ_HZ;
+
+uint32_t dutyFor(int us) {
+  return (uint32_t)us * ((1UL << SERVO_RES_BITS) - 1) / SERVO_PERIOD_US;
+}
+
+void writeAll(int us) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  for (int p : PINS) ledcWrite(p, us ? dutyFor(us) : 0);
+#else
+  ledcWrite(SERVO_CHANNEL, us ? dutyFor(us) : 0);
+#endif
+}
+
+void setup() {
+  Serial.begin(115200);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  for (int p : PINS) ledcAttachChannel(p, SERVO_FREQ_HZ, SERVO_RES_BITS, SERVO_CHANNEL);
+#else
+  ledcSetup(SERVO_CHANNEL, SERVO_FREQ_HZ, SERVO_RES_BITS);
+  for (int p : PINS) ledcAttachPin(p, SERVO_CHANNEL);  // mot kenh PWM cho tat ca chan
+#endif
+  Serial.println("=== TEST: xung servo tren nhieu chan cung luc ===");
+}
+
+void loop() {
+  writeAll(500);
+  Serial.println("Xung 500 us (muc lam servo quay luc truoc) - 6 giay");
+  delay(6000);
+  writeAll(2400);
+  Serial.println("Xung 2400 us - 6 giay");
+  delay(6000);
+}

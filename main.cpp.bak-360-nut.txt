@@ -1,0 +1,93 @@
+#include <Arduino.h>
+
+// Servo quay lien tuc 360 do (SG90 360). Loai nay khong giu goc:
+//   ~1500 us: dung, > 1500 us: quay mot chieu, < 1500 us: quay chieu nguoc lai.
+// Cach lam: quay trong MOVE_MS mili giay roi ngat xung de servo dung han.
+// Bam nut lan 1: mo cua. Bam lan 2: dong cua.
+// Nut noi GPIO1 va GND (INPUT_PULLUP).
+
+constexpr int SERVO_PIN = 21;
+constexpr int SERVO_PIN2 = 47;   // xuat them o 47 phong khi day vang cam lech 1 lo
+constexpr int BUTTON_PIN = 1;
+constexpr unsigned long LOCKOUT_MS = 250;
+
+// ===== Chinh 3 so nay tren servo that =====
+constexpr int OPEN_PULSE_US = 1800;     // chieu mo cua (doi voi CLOSE neu quay sai chieu)
+constexpr int CLOSE_PULSE_US = 1200;    // chieu dong cua
+constexpr unsigned long MOVE_MS = 300;  // thoi gian quay; tang neu cua mo chua du, giam neu qua
+// ==========================================
+
+constexpr int PWM_CHANNEL = 0;
+constexpr int PWM_FREQ = 50;
+constexpr int PWM_BITS = 14;
+constexpr int PERIOD_US = 1000000 / PWM_FREQ;
+
+bool doorOpen = false;
+bool moving = false;
+unsigned long moveStartedAt = 0;
+int lastReading = HIGH;
+unsigned long lastToggleAt = 0;
+
+void writeDuty(uint32_t duty) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcWrite(SERVO_PIN, duty);
+  ledcWrite(SERVO_PIN2, duty);
+#else
+  ledcWrite(PWM_CHANNEL, duty);
+#endif
+}
+
+void servoPulse(int us) {
+  writeDuty((uint32_t)us * ((1UL << PWM_BITS) - 1) / PERIOD_US);
+}
+
+void servoStop() {
+  writeDuty(0);   // ngat xung: servo 360 dung han
+  moving = false;
+  Serial.println("Servo dung");
+}
+
+void setDoor(bool open) {
+  doorOpen = open;
+  servoPulse(open ? OPEN_PULSE_US : CLOSE_PULSE_US);
+  moving = true;
+  moveStartedAt = millis();
+  Serial.printf("Cua %s: quay %lu ms (xung %d us)\n", open ? "MO" : "DONG",
+                MOVE_MS, open ? OPEN_PULSE_US : CLOSE_PULSE_US);
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+  ledcAttach(SERVO_PIN, PWM_FREQ, PWM_BITS);
+  ledcAttach(SERVO_PIN2, PWM_FREQ, PWM_BITS);
+#else
+  ledcSetup(PWM_CHANNEL, PWM_FREQ, PWM_BITS);
+  ledcAttachPin(SERVO_PIN, PWM_CHANNEL);
+  ledcAttachPin(SERVO_PIN2, PWM_CHANNEL);
+#endif
+  writeDuty(0);   // khoi dong: servo dung, coi nhu cua dang dong
+
+  lastReading = digitalRead(BUTTON_PIN);
+  Serial.printf("Servo 360: nut GPIO%d, servo GPIO%d/%d san sang. Cua dang DONG.\n",
+                BUTTON_PIN, SERVO_PIN, SERVO_PIN2);
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  if (moving && now - moveStartedAt >= MOVE_MS) {
+    servoStop();
+  }
+
+  int reading = digitalRead(BUTTON_PIN);
+  // Bat canh xuong; khong nhan lenh moi khi servo dang quay
+  if (reading == LOW && lastReading == HIGH && !moving && now - lastToggleAt > LOCKOUT_MS) {
+    lastToggleAt = now;
+    setDoor(!doorOpen);
+  }
+  lastReading = reading;
+  delay(2);
+}

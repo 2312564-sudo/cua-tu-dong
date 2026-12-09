@@ -1,0 +1,71 @@
+#pragma once
+// Trang dieu khien chinh: http://192.168.4.1 hoac http://cuathongminh.local
+const char PAGE[] PROGMEM = R"HTML(<!doctype html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Cửa thông minh</title>
+<style>
+:root{--bg:#eef1f0;--card:#fff;--fg:#1c2422;--mu:#5e6b67;--line:#d4dbd8;--ok:#1f7a55;--bad:#a8432d;--ac:#2a5d8f;--warn:#b07d10}
+@media(prefers-color-scheme:dark){:root{--bg:#111716;--card:#1a2220;--fg:#e4ebe8;--mu:#93a29d;--line:#2c3734;--ok:#3fa77a;--bad:#d0664e;--ac:#6fa3d6;--warn:#d9a640}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;font-size:15px}
+main{max-width:460px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:4px 0 0}.mu{color:var(--mu);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
+.door{display:flex;align-items:center;gap:14px}
+.icon{width:64px;height:64px;border-radius:16px;display:grid;place-items:center;font-size:30px;background:var(--bg);transition:.3s}
+.door.open .icon{background:var(--ok);color:#fff}.door.move .icon{background:var(--warn);color:#fff}
+.dst{font-size:26px;font-weight:600}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;font-size:17px;font-weight:600;border:0;border-radius:12px;padding:16px;color:#fff;cursor:pointer;transition:transform .1s,opacity .2s}
+button:active{transform:scale(.96)}button:disabled{opacity:.4}
+.o{background:var(--ok)}.c{background:var(--bad)}.a{background:var(--ac)}.n{background:var(--fg);color:var(--bg)}
+.st{display:flex;align-items:center;gap:8px;font-size:14px}.dot{width:10px;height:10px;border-radius:50%;background:var(--mu);flex:none}
+.on .dot{background:var(--ok)}.off .dot{background:var(--bad)}
+input{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(120px);background:var(--fg);color:var(--bg);padding:12px 18px;border-radius:12px;transition:.3s;max-width:90%;text-align:center}
+#toast.show{transform:translateX(-50%) translateY(0)}
+details summary{cursor:pointer;font-weight:600}ol{margin:6px 0;padding-left:20px;line-height:1.7}
+</style></head><body><main>
+<div><h1>Cửa thông minh</h1><div class="mu">ESP32-S3 · servo · camera OV5640</div></div>
+<div class="card">
+ <div class="door" id="door"><div class="icon" id="icon">&#128274;</div><div><div class="lbl">Trạng thái cửa</div><div class="dst" id="dst">Đang đọc...</div></div></div>
+ <div class="row"><button class="o" id="bo" onclick="cmd('open')">Mở cửa</button><button class="c" id="bc" onclick="cmd('close')">Đóng cửa</button></div>
+ <button class="a" onclick="location.href='/face'">Quét mặt mở cửa</button>
+</div>
+<div class="card"><div class="lbl">Kết nối</div>
+ <div class="st" id="sEsp"><span class="dot"></span><span>Đang nối tới ESP32...</span></div>
+ <div class="st" id="sSta"><span class="dot"></span><span>WiFi nhà: ...</span></div>
+ <div class="st" id="sBle"><span class="dot"></span><span>Bluetooth: ...</span></div>
+</div>
+<div class="card"><details><summary>Chỉnh góc cửa (khi bị lệch)</summary>
+ <p class="mu">Mỗi lần bấm, servo nhích khoảng 10 độ. Đưa cửa về đúng vị trí đóng rồi bấm "Đặt làm vị trí đóng".</p>
+ <div class="row"><button class="n" onclick="nudge('close')">&larr; Nhích về đóng</button><button class="n" onclick="nudge('open')">Nhích về mở &rarr;</button></div>
+ <button class="a" style="margin-top:8px;width:100%" onclick="setClosed()">Đặt làm vị trí đóng</button></details></div>
+<div class="card"><details><summary>Cài WiFi nhà cho ESP32</summary>
+ <p class="mu">Sau khi lưu, điện thoại ở WiFi nhà mở http://cuathongminh.local hoặc IP hiện ở mục Kết nối.</p>
+ <input id="s" placeholder="Tên WiFi nhà"><input id="p" placeholder="Mật khẩu" type="password" style="margin-top:8px">
+ <button class="n" style="margin-top:8px;width:100%" onclick="wifi()">Lưu và kết nối</button></details></div>
+<div class="card"><details><summary>Điều khiển bằng Bluetooth</summary>
+ <p class="mu">Trình duyệt chỉ cho dùng Bluetooth trên trang an toàn, nên trang này (mở từ ESP32) không nối Bluetooth được. Có 2 cách:</p>
+ <ol><li>Mở file <b>dieu-khien.html</b> (thư mục web của dự án) bằng Chrome trên Android hoặc máy tính, bấm <b>Kết nối CuaThongMinh-BLE</b>.</li>
+ <li>Hoặc cài app <b>nRF Connect</b>: Scan, chọn CuaThongMinh-BLE, Connect, ghi chữ <b>OPEN</b> hoặc <b>CLOSE</b> vào đặc tính 6e400002.</li>
+ <li>Không ghép đôi (pair) trong cài đặt Bluetooth của máy.</li></ol></details></div>
+</main><div id="toast"></div>
+<script>
+const $=i=>document.getElementById(i);const names={MO:'Đang mở',DONG:'Đang đóng','DANG MO':'Đang quay mở...','DANG DONG':'Đang quay đóng...'};
+let tt;function toast(m){$('toast').textContent=m;$('toast').classList.add('show');clearTimeout(tt);tt=setTimeout(()=>$('toast').classList.remove('show'),2200)}
+function set(id,ok,t){const e=$(id);e.className='st '+(ok?'on':'off');e.lastElementChild.textContent=t}
+async function upd(){try{const c=new AbortController();setTimeout(()=>c.abort(),2500);const d=await (await fetch('/status',{signal:c.signal})).json();
+ $('dst').textContent=names[d.door]||d.door;const mv=d.door.startsWith('DANG');
+ $('door').className='door'+(mv?' move':(d.door=='MO'?' open':''));$('icon').innerHTML=d.door=='MO'||d.door=='DANG MO'?'&#128275;':'&#128274;';
+ $('bo').disabled=mv||d.door=='MO';$('bc').disabled=mv||d.door=='DONG';
+ set('sEsp',true,'Đã nối tới ESP32');set('sSta',d.sta,d.sta?'WiFi nhà: đã nối, IP '+d.ip:'WiFi nhà: chưa nối (vẫn dùng được qua CuaThongMinh)');
+ set('sBle',d.ble,d.ble?'Bluetooth: có thiết bị đang nối':'Bluetooth: sẵn sàng, chưa ai nối')}
+ catch(e){set('sEsp',false,'Mất kết nối tới ESP32, đang thử lại...');$('bo').disabled=$('bc').disabled=true}}
+async function cmd(c){$('bo').disabled=$('bc').disabled=true;try{const d=await (await fetch('/'+c,{method:'POST'})).json();
+ toast(d.ok?(c=='open'?'Đã gửi lệnh mở cửa':'Đã gửi lệnh đóng cửa'):d.msg)}catch(e){toast('Không gửi được lệnh. Kiểm tra WiFi CuaThongMinh')}upd()}
+async function wifi(){const s=$('s').value.trim();if(!s){toast('Nhập tên WiFi trước');return}
+ await fetch('/wifi',{method:'POST',body:new URLSearchParams({ssid:s,pass:$('p').value})});toast('Đã lưu. ESP32 đang nối WiFi nhà...')}
+async function nudge(d){try{const r=await (await fetch('/nudge',{method:'POST',body:new URLSearchParams({dir:d})})).json();toast(r.ok?'Đã nhích':r.msg)}catch(e){toast('Không gửi được')}}
+async function setClosed(){try{await fetch('/setclosed',{method:'POST'});toast('Đã đặt vị trí hiện tại là ĐÓNG');upd()}catch(e){toast('Không gửi được')}}
+upd();setInterval(upd,1500);
+</script></body></html>)HTML";

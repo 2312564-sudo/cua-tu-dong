@@ -1,0 +1,40 @@
+HUONG DAN CUA THONG MINH: QUET MAT MO CUA
+
+1. Lap camera
+- Tat dien board (rut USB).
+- Mo nap khe cap camera (khe cap det giua board): lat thanh khoa mau den len.
+- Cam cap OV5640 vao, mat co tiep diem kim loai huong xuong board, cam thang va het.
+- Ep thanh khoa xuong. Cam lai USB.
+- Mo Serial Monitor, phai thay dong "Camera OK, cam bien PID 0x5640".
+
+2. Mo trang quet mat (dung duoc tren moi may co trinh duyet)
+- Cach A: dien thoai/laptop vao WiFi "CuaThongMinh" (mat khau 12345678), mo http://192.168.4.1/face
+- Cach B: neu ESP32 da noi WiFi nha, may cung WiFi nha mo http://cuathongminh.local/face
+- Lan dau mo, may can Internet de tai thu vien nhan dien (khoang 7 MB). Sau do trinh duyet tu luu.
+  Dien thoai Android noi WiFi CuaThongMinh van dung 4G cho Internet neu bat du lieu di dong.
+
+3. Dang ky guong mat
+- Bam "Dang ky guong mat moi".
+- Nhap ten va ma PIN quan tri (mac dinh 1234, doi trong src/main.cpp dong ADMIN_PIN).
+- Nhin thang camera, du sang. Khi khung quanh mat hien len, bam "Chup mau". Chup 5 mau, moi mau nghieng dau nhe.
+- Bam "Luu guong mat". Ten hien trong danh sach la xong.
+- Danh sach mat luu trong ESP32, may nao mo trang cung dung chung.
+
+4. Quet mat mo cua
+- Bam "Quet mat de mo cua", nhin vao camera.
+- Nhan dung nguoi 3 khung hinh lien tiep thi cua mo, sau 5 giay tu dong dong.
+- Khung xanh la: nguoi da dang ky. Khung vang: nguoi la.
+
+5. Xoa guong mat
+- Nhap ma PIN o muc Dang ky, roi bam "Xoa" canh ten.
+
+6. Loi thuong gap
+- "Khong lay duoc anh camera": cap camera long hoac cam nguoc. Tat dien, cam lai.
+- "Khong tai duoc thu vien": may dang khong co Internet.
+- Anh bi nguoc: doi dong set_vflip trong src/main.cpp.
+- Nhan nham nguoi: giam THRESH trong include/face_page.h (0.5 xuong 0.45).
+- Kho nhan ra minh: dang ky lai voi du anh sang, hoac tang THRESH len 0.55.
+
+Luu y: nhan dien chay tren trinh duyet, can mot may dang mo trang /face de quet.
+Anh in cua mot nguoi co the danh lua he thong. Day la do an hoc tap, khong dung lam khoa an ninh that.
+Nut nhan, trang web va Bluetooth van mo/dong cua binh thuong.

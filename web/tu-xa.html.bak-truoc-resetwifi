@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cửa thông minh từ xa</title>
+<style>
+:root{--bg:#eef1f0;--card:#fff;--fg:#1c2422;--mu:#5e6b67;--line:#d4dbd8;--ok:#1f7a55;--bad:#a8432d;--ac:#2a5d8f;--warn:#b07d10}
+@media(prefers-color-scheme:dark){:root{--bg:#111716;--card:#1a2220;--fg:#e4ebe8;--mu:#93a29d;--line:#2c3734;--ok:#3fa77a;--bad:#d0664e;--ac:#6fa3d6;--warn:#d9a640}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;font-size:15px}
+main{max-width:460px;margin:0 auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:22px;margin:4px 0 0}.mu{color:var(--mu);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
+.dst{font-size:28px;font-weight:600;text-align:center}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button{font:inherit;font-size:17px;font-weight:600;border:0;border-radius:12px;padding:16px;color:#fff;cursor:pointer}
+button:active{transform:scale(.97)}button:disabled{opacity:.4}
+.o{background:var(--ok)}.c{background:var(--bad)}.a{background:var(--ac)}
+.st{display:flex;align-items:center;gap:8px}.dot{width:10px;height:10px;border-radius:50%;background:var(--mu);flex:none}
+.on .dot{background:var(--ok)}.off .dot{background:var(--bad)}
+input{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+#log{font-family:ui-monospace,monospace;font-size:12px;color:var(--mu);white-space:pre-wrap;max-height:120px;overflow:auto;margin:0}
+</style></head><body><main>
+<div><h1>Cửa thông minh từ xa</h1><div class="mu">Dùng ở bất kỳ đâu có Internet (WiFi khác, 4G). Đi qua máy chủ EMQX Cloud.</div></div>
+<div class="card">
+ <div class="st" id="sSrv"><span class="dot"></span><span>Chưa nối máy chủ</span></div>
+ <div class="st" id="sEsp"><span class="dot"></span><span>ESP32: chưa rõ</span></div>
+</div>
+<div class="card"><div class="lbl">Trạng thái cửa</div><div class="dst" id="dst">?</div>
+ <div class="row"><button class="o" id="bo" disabled>Mở cửa</button><button class="c" id="bc" disabled>Đóng cửa</button></div></div>
+<div class="card" id="loginBox"><div class="lbl">Đăng nhập máy chủ</div>
+ <input id="user" placeholder="Tên đăng nhập MQTT" value="cua_esp32" autocomplete="username">
+ <input id="pass" type="password" placeholder="Mật khẩu MQTT" autocomplete="current-password">
+ <label class="mu"><input type="checkbox" id="remember" style="width:auto"> Nhớ mật khẩu trên máy này</label>
+ <button class="a" id="bLogin">Kết nối</button></div>
+<div class="card"><div class="lbl">Nhật ký</div><pre id="log"></pre></div>
+</main>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const URL_WS='wss://t98720d7.ala.asia-southeast1.emqxsl.com:8084/mqtt';
+const T_CMD='cuathongminh/cmd',T_STATE='cuathongminh/state';
+const names={MO:'Đang mở',DONG:'Đang đóng','DANG MO':'Đang quay mở...','DANG DONG':'Đang quay đóng...'};
+const $=i=>document.getElementById(i);let cli=null,espOnline=false;
+const log=m=>{$('log').textContent=new Date().toLocaleTimeString('vi-VN')+'  '+m+'\n'+$('log').textContent};
+function set(id,ok,t){const e=$(id);e.className='st '+(ok?'on':'off');e.lastElementChild.textContent=t}
+function btns(){const can=cli&&cli.connected&&espOnline;$('bo').disabled=$('bc').disabled=!can}
+try{const u=localStorage.getItem('mq_user'),p=localStorage.getItem('mq_pass');if(u)$('user').value=u;if(p){$('pass').value=p;$('remember').checked=true}}catch(e){}
+function connect(){
+ if(typeof mqtt==='undefined'){log('Không tải được thư viện MQTT. Kiểm tra Internet.');return}
+ const u=$('user').value.trim(),p=$('pass').value;if(!p){log('Nhập mật khẩu trước');return}
+ try{if($('remember').checked){localStorage.setItem('mq_user',u);localStorage.setItem('mq_pass',p)}else{localStorage.removeItem('mq_pass')}}catch(e){}
+ if(cli)cli.end(true);
+ set('sSrv',false,'Đang nối máy chủ...');
+ cli=mqtt.connect(URL_WS,{username:u,password:p,clientId:'web-'+Math.random().toString(16).slice(2,10),reconnectPeriod:3000,connectTimeout:8000,clean:true});
+ cli.on('connect',()=>{set('sSrv',true,'Đã nối máy chủ EMQX');log('Đã nối máy chủ');$('loginBox').hidden=true;cli.subscribe(T_STATE,{qos:1});btns()});
+ cli.on('reconnect',()=>set('sSrv',false,'Mất máy chủ, đang nối lại...'));
+ cli.on('offline',()=>{set('sSrv',false,'Mất Internet hoặc máy chủ');btns()});
+ cli.on('error',e=>{log('Lỗi: '+e.message);if(/auth|Not authorized|Bad user/i.test(e.message)){set('sSrv',false,'Sai tên đăng nhập hoặc mật khẩu');$('loginBox').hidden=false;cli.end(true)}});
+ cli.on('message',(t,m)=>{try{const d=JSON.parse(m.toString());espOnline=!!d.online;
+  set('sEsp',espOnline,espOnline?('ESP32 đang online, WiFi "'+d.ssid+'"'):'ESP32 offline (mất điện hoặc mất Internet)');
+  $('dst').textContent=espOnline?(names[d.door]||d.door):'Không rõ';btns()}catch(e){}});
+}
+function cmd(c){if(!cli||!cli.connected)return;cli.publish(T_CMD,c,{qos:1});log('Đã gửi lệnh '+(c=='OPEN'?'mở':'đóng')+' cửa');}
+$('bLogin').onclick=connect;$('bo').onclick=()=>cmd('OPEN');$('bc').onclick=()=>cmd('CLOSE');
+$('pass').addEventListener('keydown',e=>{if(e.key==='Enter')connect()});
+if($('pass').value)connect();
+</script></body></html>

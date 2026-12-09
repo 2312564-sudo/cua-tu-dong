@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "author": "Codex",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-s3-devkitc-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": { "flashSize": "16", "psramSize": "8", "psramType": "octal" }
+    },
+    {
+      "type": "wokwi-servo",
+      "id": "servo1",
+      "top": 20,
+      "left": 350,
+      "attrs": { "horn": "single" }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "button1",
+      "top": 170,
+      "left": 350,
+      "attrs": { "color": "green", "label": "Mo/dong cua" }
+    }
+  ],
+  "connections": [
+    [ "esp:21", "servo1:PWM", "green", [] ],
+    [ "esp:5V", "servo1:V+", "red", [] ],
+    [ "esp:GND.1", "servo1:GND", "black", [] ],
+    [ "esp:1", "button1:1.l", "green", [] ],
+    [ "button1:2.l", "esp:GND.1", "black", [] ]
+  ],
+  "dependencies": {}
+}
