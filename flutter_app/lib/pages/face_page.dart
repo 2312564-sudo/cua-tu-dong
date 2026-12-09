@@ -80,7 +80,7 @@ class _FacePageState extends State<FacePage> {
             final u = jsonEncode(widget.c.curUser);
             final p = jsonEncode(widget.c.curPass);
             await _wc!.runJavaScript(
-                "try{localStorage.setItem('mq_user',$u);localStorage.setItem('mq_pass',$p);}catch(e){}location.replace('index.html');");
+                "try{localStorage.setItem('mq_user',$u);localStorage.setItem('mq_pass',$p);}catch(e){}location.replace('index.html?app=1');");
             return;
           }
           if (mounted) setState(() => _loading = false);

@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cửa thông minh</title>
+<link rel="icon" type="image/png" href="favicon.png"><link rel="apple-touch-icon" href="icon-192.png"><title>Cửa thông minh</title>
 <script>/* Chưa đăng nhập thì sang trang đăng nhập ngay, trang chủ không hiện ra */
 (function(){var u='',p='';try{u=localStorage.getItem('mq_user')||sessionStorage.getItem('mq_user')||'';p=localStorage.getItem('mq_pass')||sessionStorage.getItem('mq_pass')||''}catch(e){}if(!u||!p)location.replace('login.html')})();</script>
 <style>
@@ -33,7 +33,7 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 #log{font-family:ui-monospace,monospace;font-size:12px;color:var(--mu);white-space:pre-wrap;max-height:110px;overflow:auto;margin:0}
 [hidden]{display:none!important}
 </style></head><body><main>
-<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h1>Cửa thông minh</h1><div class="mu">Dùng ở bất kỳ đâu có Internet. Không có Internet thì dùng Bluetooth khi đứng gần cửa.</div></div><button class="g" id="bLogout" style="padding:8px 12px;font-size:13px;flex:none">Đăng xuất</button></div>
+<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px"><div><h1 style="display:flex;align-items:center;gap:10px"><img src="logo.svg" alt="" width="36" height="36" style="border-radius:9px">Cửa thông minh</h1><div class="mu">Dùng ở bất kỳ đâu có Internet. Không có Internet thì dùng Bluetooth khi đứng gần cửa.</div></div><button class="g" id="bLogout" style="padding:8px 12px;font-size:13px;flex:none">Đăng xuất</button></div>
 
 
 <div class="card"><div class="lbl">Kết nối</div>
@@ -307,4 +307,9 @@ $('bLogout').onclick=()=>{if(confirm('Đăng xuất? Sẽ ngắt Internet và Bl
 document.addEventListener('visibilitychange',()=>{if(document.hidden)camOff()});
 login();
 refresh();
+
+// ===== APPMODE: trang nhung trong app Flutter (?app=1): chi hien phan Quet mat =====
+(function(){let a=false;try{a=/[?&]app=1/.test(location.search);if(a)sessionStorage.setItem('appmode','1');else a=sessionStorage.getItem('appmode')==='1'}catch(e){}
+ if(!a)return;const m=document.querySelector('main');m.children[0].hidden=true;m.querySelector('.card').hidden=true;document.querySelector('.tabs').hidden=true;
+ const st=document.createElement('style');st.textContent='main{padding-top:8px}';document.head.appendChild(st);tab('Face')})();
 </script></body></html>

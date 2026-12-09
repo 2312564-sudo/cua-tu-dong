@@ -43,7 +43,12 @@ class _LoginPageState extends State<LoginPage> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Icon(Icons.door_front_door, size: 56, color: theme.colorScheme.primary),
+                      Center(
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: Image.asset('assets/logo.png', width: 88, height: 88),
+                        ),
+                      ),
                       const SizedBox(height: 8),
                       Text(
                         'Cửa thông minh',
