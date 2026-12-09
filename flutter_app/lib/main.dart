@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'controller.dart';
 import 'pages/door_page.dart';
+import 'pages/login_page.dart';
 import 'pages/wifi_page.dart';
+import 'pages/face_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,7 +33,21 @@ class CuaApp extends StatelessWidget {
       theme: theme(Brightness.light),
       darkTheme: theme(Brightness.dark),
       themeMode: ThemeMode.system,
-      home: Shell(c),
+      home: Gate(c),
+    );
+  }
+}
+
+/// Cổng đăng nhập: chưa đăng nhập thì chỉ thấy trang đăng nhập, đăng nhập xong mới vào trang chủ.
+class Gate extends StatelessWidget {
+  const Gate(this.c, {super.key});
+  final AppController c;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: c,
+      builder: (context, _) => c.loggedIn ? Shell(c) : LoginPage(c),
     );
   }
 }
@@ -72,14 +88,38 @@ class _ShellState extends State<Shell> {
     );
   }
 
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Đăng xuất?'),
+        content: const Text('Sẽ ngắt Internet và Bluetooth. Phải đăng nhập lại để dùng.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Đăng xuất')),
+        ],
+      ),
+    );
+    if (ok == true) await widget.c.logout();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Cửa thông minh')),
+      appBar: AppBar(
+        title: const Text('Cửa thông minh'),
+        actions: [
+          IconButton(
+            tooltip: 'Đăng xuất',
+            icon: const Icon(Icons.logout),
+            onPressed: _confirmLogout,
+          ),
+        ],
+      ),
       body: SafeArea(
         child: IndexedStack(
           index: _tab,
-          children: [DoorPage(widget.c), WifiPage(widget.c)],
+          children: [DoorPage(widget.c), WifiPage(widget.c), FacePage(widget.c, active: _tab == 2)],
         ),
       ),
       bottomNavigationBar: NavigationBar(
@@ -92,6 +132,7 @@ class _ShellState extends State<Shell> {
             label: 'Cửa',
           ),
           NavigationDestination(icon: Icon(Icons.wifi), label: 'WiFi'),
+          NavigationDestination(icon: Icon(Icons.face), label: 'Quét mặt'),
         ],
       ),
     );

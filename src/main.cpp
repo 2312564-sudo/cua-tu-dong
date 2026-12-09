@@ -539,7 +539,11 @@ void handleWifi() {
   }
   if (connected != staWasConnected) notifyState();   // bao dien thoai qua Bluetooth
   staWasConnected = connected;
-  if (!connected && wifiAuto && !scanning && !staSsid.isEmpty() && millis() - lastWifiTry > WIFI_RETRY_MS) {
+  // WiFi va Bluetooth dung chung 1 anten. Khi WiFi nha tat / sai mat khau, ESP32 cu quet tim WiFi lien tuc
+  // lam Bluetooth bi rot ket noi. Nen khi co dien thoai dang noi Bluetooth thi TAM DUNG tu thu WiFi
+  // (ca tu thu cua driver); dien thoai ngat Bluetooth thi tu thu lai nhu cu.
+  WiFi.setAutoReconnect(wifiAuto && !bleConnected);
+  if (!connected && wifiAuto && !bleConnected && !scanning && !staSsid.isEmpty() && millis() - lastWifiTry > WIFI_RETRY_MS) {
     WiFi.disconnect();
     startSta();
   }

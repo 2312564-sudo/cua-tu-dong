@@ -99,7 +99,7 @@ class _WifiPageState extends State<WifiPage> {
                   child: const Text('Gửi WiFi cho ESP32'),
                 ),
                 Text('ESP32 chỉ dùng được WiFi 2.4 GHz.', style: theme.textTheme.bodySmall),
-                if (c.canStopWifi)
+                if (c.showStopWifi) ...[
                   FilledButton(
                     style: FilledButton.styleFrom(backgroundColor: kWarn),
                     onPressed: c.toggleWifiTry,
@@ -107,6 +107,11 @@ class _WifiPageState extends State<WifiPage> {
                         ? 'Thử kết nối lại "${c.ssid}"'
                         : 'Dừng thử kết nối "${c.ssid}"'),
                   ),
+                  Text(
+                    'ESP32 chưa lên Internet nên lệnh đi qua Bluetooth (đứng gần cửa) hoặc qua WiFi CuaThongMinh (mật khẩu 12345678).',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
                 FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: kBad),
                   onPressed: c.canSend ? _reset : null,

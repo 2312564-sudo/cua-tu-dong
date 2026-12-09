@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -22,10 +23,28 @@ class AppController extends ChangeNotifier {
   final MqttService mqtt = MqttService();
   final BleService ble = BleService();
   final FlutterSecureStorage _store = const FlutterSecureStorage();
+  String curUser = '';
+  String curPass = '';
+  String webUrl = '';
+
+  Future<void> loadWebUrl() async {
+    try {
+      webUrl = await _store.read(key: 'web_url') ?? '';
+    } catch (_) {}
+  }
+
+  Future<void> saveWebUrl(String v) async {
+    webUrl = v;
+    try {
+      await _store.write(key: 'web_url', value: v);
+    } catch (_) {}
+    notifyListeners();
+  }
   final StreamController<UiEvent> _events = StreamController<UiEvent>.broadcast();
   Stream<UiEvent> get events => _events.stream;
 
   // Đăng nhập
+  bool loggedIn = false; // chỉ khi true mới vào được trang chủ
   bool loggingIn = false;
   String loginError = '';
   String savedUser = '';
@@ -70,8 +89,8 @@ class AppController extends ChangeNotifier {
   bool get _wifiTry => wantSsid.isNotEmpty || ssid.isNotEmpty;
   bool get _wifiStop => wifiStopped && wantSsid.isEmpty && ssid.isNotEmpty && ip.isEmpty;
 
-  /// Nút Dừng / Thử lại chỉ hiện khi đã nối Bluetooth, ESP32 có WiFi đã lưu nhưng chưa nối được.
-  bool get canStopWifi => bleUp && ssid.isNotEmpty && ip.isEmpty;
+  /// Nút Dừng / Thử lại hiện khi ESP32 có WiFi đã lưu nhưng chưa nối được. Bấm được khi đã nối Bluetooth.
+  bool get showStopWifi => ssid.isNotEmpty && ip.isEmpty;
 
   String get wifiText => _wifiOk
       ? 'Đã kết nối "$ssid" (IP $ip)'
@@ -101,6 +120,7 @@ class AppController extends ChangeNotifier {
       _log(up ? 'Đã nối Bluetooth' : 'Bluetooth ngắt kết nối');
     };
     try {
+      webUrl = await _store.read(key: 'web_url') ?? '';
       savedUser = await _store.read(key: 'mq_user') ?? '';
       savedPass = await _store.read(key: 'mq_pass') ?? '';
     } catch (_) {}
@@ -135,17 +155,36 @@ class AppController extends ChangeNotifier {
         await _store.delete(key: 'mq_pass');
       }
     } catch (_) {}
+    curUser = u;
+    curPass = pass;
     remember = rem;
     savedUser = rem ? u : '';
     savedPass = rem ? pass : '';
     mqtt.subscribe([Cfg.tState, Cfg.tScan, Cfg.tReply]);
+    loggedIn = true;
     _log('Đã đăng nhập EMQX');
+    notifyListeners();
   }
 
-  void logout() {
+  /// Đăng xuất: ngắt Internet và Bluetooth, xoá mật khẩu đã nhớ, quay về trang đăng nhập.
+  Future<void> logout() async {
     mqtt.disconnect();
+    if (ble.connected) await ble.disconnect();
     espOnline = false;
+    door = '';
+    ssid = '';
+    ip = '';
+    loggedIn = false;
+    curUser = '';
+    curPass = '';
+    remember = false;
+    savedPass = '';
+    loginError = '';
+    try {
+      await _store.delete(key: 'mq_pass');
+    } catch (_) {}
     _log('Đã đăng xuất');
+    notifyListeners();
   }
 
   dynamic _json(String s) {
@@ -318,19 +357,37 @@ class AppController extends ChangeNotifier {
   /// ESP32 quên WiFi nhà. Qua Internet thì ESP32 rời Internet; qua Bluetooth thì Bluetooth vẫn nối.
   /// Dừng tự động thử nối WiFi nhà (hoặc thử lại). Đi qua Bluetooth vì lúc này ESP32 chưa online.
   Future<void> toggleWifiTry() async {
-    if (!ble.connected) {
-      _log('Cần nối Bluetooth để dừng / thử lại WiFi');
-      return;
-    }
     final stop = !wifiStopped;
     wantSsid = '';
     _wantTimer?.cancel();
-    if (await ble.send(stop ? 'WIFISTOP' : 'WIFIGO')) {
-      _log(stop ? 'Đã gửi lệnh dừng thử kết nối WiFi' : 'Đã gửi lệnh thử kết nối lại WiFi');
+    String via = '';
+    if (ble.connected && await ble.send(stop ? 'WIFISTOP' : 'WIFIGO')) {
+      via = 'Bluetooth';
+    } else if (await _httpPost(stop ? '/wifi/stop' : '/wifi/go')) {
+      via = 'WiFi CuaThongMinh';
+    }
+    if (via.isEmpty) {
+      _log('Chưa gửi được lệnh. Nối Bluetooth, hoặc nối điện thoại vào WiFi "CuaThongMinh" (mật khẩu 12345678) rồi bấm lại.');
     } else {
-      _log('Gửi Bluetooth lỗi');
+      wifiStopped = stop;
+      _log('${stop ? 'Đã dừng thử kết nối WiFi' : 'Đã bảo thử kết nối lại WiFi'} (qua $via)');
     }
     notifyListeners();
+  }
+
+  /// Gửi lệnh trực tiếp tới ESP32 khi điện thoại đang nối WiFi CuaThongMinh (địa chỉ cố định 192.168.4.1).
+  Future<bool> _httpPost(String path) async {
+    final c = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      final req = await c.postUrl(Uri.parse('http://192.168.4.1$path')).timeout(const Duration(seconds: 4));
+      final res = await req.close().timeout(const Duration(seconds: 4));
+      await res.drain<void>();
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    } finally {
+      c.close(force: true);
+    }
   }
 
   Future<void> resetWifi() async {
