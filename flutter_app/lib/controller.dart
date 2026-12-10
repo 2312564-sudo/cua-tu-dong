@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -40,6 +41,53 @@ class AppController extends ChangeNotifier {
     } catch (_) {}
     notifyListeners();
   }
+  // Quét mặt: danh sách người dùng chung với web (topic faces), số liệu mặt của app (topic faces2)
+  static const int faceDim = 192;
+  List<String> faceNames = [];
+  final Map<String, List<List<double>>> faceVecs = {}; // đã gộp: mặt lưu trên điện thoại + mặt lấy từ ESP32
+  final Map<String, List<List<double>>> _espVecs = {};
+  final Map<String, List<List<double>>> _localVecs = {};
+
+  /// Tên hiển thị: danh sách chung trên ESP32 + người đã đăng ký trên điện thoại này.
+  List<String> get allFaceNames => {...faceNames, ..._localVecs.keys}.toList();
+
+  void _mergeVecs() {
+    faceVecs
+      ..clear()
+      ..addAll(_espVecs)
+      ..addAll(_localVecs);
+  }
+
+  Future<void> _loadLocalFaces() async {
+    try {
+      final raw = await _store.read(key: 'faces_local');
+      if (raw == null || raw.isEmpty) return;
+      final d = jsonDecode(raw);
+      if (d is! Map) return;
+      _localVecs.clear();
+      d.forEach((k, v) {
+        if (v is! List) return;
+        final nums = [for (final x in v) (x as num).toDouble()];
+        final vs = <List<double>>[];
+        for (var i = 0; i + faceDim <= nums.length; i += faceDim) {
+          vs.add(nums.sublist(i, i + faceDim));
+        }
+        if (vs.isNotEmpty) _localVecs['$k'] = vs;
+      });
+      _mergeVecs();
+    } catch (_) {}
+  }
+
+  Future<void> _saveLocalFaces() async {
+    try {
+      final m = {for (final e in _localVecs.entries) e.key: e.value.expand((v) => v).map((x) => double.parse(x.toStringAsFixed(4))).toList()};
+      await _store.write(key: 'faces_local', value: jsonEncode(m));
+    } catch (_) {}
+  }
+  final StreamController<Uint8List> _frames = StreamController<Uint8List>.broadcast();
+  Stream<Uint8List> get frames => _frames.stream;
+  Timer? _camTimer;
+
   final StreamController<UiEvent> _events = StreamController<UiEvent>.broadcast();
   Stream<UiEvent> get events => _events.stream;
 
@@ -121,6 +169,7 @@ class AppController extends ChangeNotifier {
     };
     try {
       webUrl = await _store.read(key: 'web_url') ?? '';
+      await _loadLocalFaces();
       savedUser = await _store.read(key: 'mq_user') ?? '';
       savedPass = await _store.read(key: 'mq_pass') ?? '';
     } catch (_) {}
@@ -160,14 +209,74 @@ class AppController extends ChangeNotifier {
     remember = rem;
     savedUser = rem ? u : '';
     savedPass = rem ? pass : '';
-    mqtt.subscribe([Cfg.tState, Cfg.tScan, Cfg.tReply]);
+    mqtt.subscribe([Cfg.tState, Cfg.tScan, Cfg.tReply, Cfg.tFaces, Cfg.tFaces2]);
     loggedIn = true;
     _log('Đã đăng nhập EMQX');
     notifyListeners();
   }
 
+  // ---------------- Quét mặt ----------------
+  String _nums(List<List<double>> vs) =>
+      vs.expand((v) => v).map((x) => x.toStringAsFixed(3)).join(',');
+
+  /// Lưu mặt của app lên ESP32 (cùng danh sách người với web). Trả về chuỗi rỗng nếu đã gửi.
+  String registerFace(String pin, String name, List<List<double>> vecs) {
+    final n = name.trim();
+    if (n.isEmpty) return 'Nhập tên';
+    // Lưu ngay trên điện thoại để quét được liền, rồi gửi lên ESP32 nếu có thể (để dùng chung danh sách với web)
+    _localVecs[n] = vecs;
+    _mergeVecs();
+    unawaited(_saveLocalFaces());
+    notifyListeners();
+    if (!mqtt.connected || !espOnline) return 'Cần Internet và ESP32 online để gửi lên ESP32';
+    mqtt.publish(Cfg.tCmd, 'FACE2ADD:$pin|$n|${_nums(vecs)}');
+    _log('Đã gửi mặt "$n" lên ESP32');
+    return '';
+  }
+
+  String deleteFace(String pin, String name) {
+    _localVecs.remove(name);
+    _espVecs.remove(name);
+    _mergeVecs();
+    unawaited(_saveLocalFaces());
+    notifyListeners();
+    if (!mqtt.connected || !espOnline) return 'Đã xóa trên điện thoại. Cần Internet và ESP32 online để xóa trên ESP32';
+    mqtt.publish(Cfg.tCmd, 'FACEDEL:$pin|$name');
+    _log('Đã gửi lệnh xóa "$name"');
+    return '';
+  }
+
+  Future<void> unlockFace(String name) async {
+    final w = await send('UNLOCK:$name');
+    _log(w.isEmpty ? 'Nhận ra $name nhưng chưa nối được ESP32' : 'Nhận ra $name, đã gửi lệnh mở cửa');
+  }
+
+  void seenFace() {
+    unawaited(send('SEEN'));
+  }
+
+  /// Xin ảnh camera cửa (ESP32 gửi 1 ảnh/giây qua Internet khi được xin).
+  void startEspCam() {
+    mqtt.subscribe([Cfg.tFrame]);
+    unawaited(send('CAM', allowBle: false));
+    _camTimer?.cancel();
+    _camTimer = Timer.periodic(const Duration(seconds: 4), (_) {
+      unawaited(send('CAM', allowBle: false));
+    });
+  }
+
+  void stopEspCam() {
+    _camTimer?.cancel();
+    _camTimer = null;
+    mqtt.unsubscribe([Cfg.tFrame]);
+  }
+
   /// Đăng xuất: ngắt Internet và Bluetooth, xoá mật khẩu đã nhớ, quay về trang đăng nhập.
   Future<void> logout() async {
+    stopEspCam();
+    faceNames = [];
+    _espVecs.clear();
+    _mergeVecs();
     mqtt.disconnect();
     if (ble.connected) await ble.disconnect();
     espOnline = false;
@@ -196,6 +305,10 @@ class AppController extends ChangeNotifier {
   }
 
   void _onMqtt(MqttMsg m) {
+    if (m.topic == Cfg.tFrame) {
+      _frames.add(m.bytes);
+      return;
+    }
     final s = m.text;
     if (m.topic == Cfg.tState) {
       final d = _json(s);
@@ -213,6 +326,34 @@ class AppController extends ChangeNotifier {
         _setNets(parseWifiJson(d));
       } else if (d is Map) {
         _scanFail('${d['error'] ?? 'Quét WiFi lỗi'}');
+      }
+    } else if (m.topic == Cfg.tFaces) {
+      final d = _json(s);
+      if (d is List) {
+        faceNames = [
+          for (final x in d)
+            if (x is Map && '${x['name'] ?? ''}'.isNotEmpty) '${x['name']}'
+        ];
+        notifyListeners();
+      }
+    } else if (m.topic == Cfg.tFaces2) {
+      final d = _json(s);
+      if (d is List) {
+        _espVecs.clear();
+        for (final x in d) {
+          if (x is! Map) continue;
+          final n = '${x['name'] ?? ''}';
+          final raw = x['d'];
+          if (n.isEmpty || raw is! List) continue;
+          final nums = [for (final v in raw) (v as num).toDouble()];
+          final vs = <List<double>>[];
+          for (var i = 0; i + faceDim <= nums.length; i += faceDim) {
+            vs.add(nums.sublist(i, i + faceDim));
+          }
+          if (vs.isNotEmpty) _espVecs[n] = vs;
+        }
+        _mergeVecs();
+        notifyListeners();
       }
     } else if (m.topic == Cfg.tReply) {
       final d = _json(s);

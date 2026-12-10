@@ -10,6 +10,7 @@ class Cfg {
   static const tFaces = 'cuathongminh/faces';
   static const tScan = 'cuathongminh/scan';
   static const tReply = 'cuathongminh/reply';
+  static const tFaces2 = 'cuathongminh/faces2'; // dữ liệu mặt của app (ESP32 giữ lại)
 
   // Bluetooth BLE (cùng UUID với ESP32)
   static const bleName = 'CuaThongMinh-BLE';

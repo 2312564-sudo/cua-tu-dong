@@ -93,6 +93,12 @@ class MqttService {
     }
   }
 
+  void unsubscribe(Iterable<String> topics) {
+    for (final t in topics) {
+      _c?.unsubscribe(t);
+    }
+  }
+
   /// qos1 = true: đảm bảo ESP32 nhận ít nhất một lần (lệnh cửa, WiFi...).
   void publish(String topic, String text, {bool qos1 = true}) {
     final c = _c;
