@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" type="image/png" href="favicon.png"><link rel="apple-touch-icon" href="icon-192.png"><title>Đăng nhập - Cửa thông minh</title>
+<style>
+:root{--bg:#eef1f0;--card:#fff;--fg:#1c2422;--mu:#5e6b67;--line:#d4dbd8;--ok:#1f7a55;--bad:#a8432d;--ac:#2a5d8f}
+@media(prefers-color-scheme:dark){:root{--bg:#111716;--card:#1a2220;--fg:#e4ebe8;--mu:#93a29d;--line:#2c3734;--ok:#3fa77a;--bad:#d0664e;--ac:#6fa3d6}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;font-size:15px;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:16px}
+main{width:100%;max-width:400px;display:flex;flex-direction:column;gap:14px}
+h1{font-size:24px;margin:0;text-align:center}.mu{color:var(--mu);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.lbl{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--mu)}
+input[type=text],input[type=password]{font:inherit;width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+label.chk{display:flex;align-items:center;gap:8px;color:var(--mu);font-size:13px}
+button{font:inherit;font-size:16px;font-weight:600;border:0;border-radius:12px;padding:14px;color:#fff;background:var(--ac);cursor:pointer}
+button:active{transform:scale(.97)}button:disabled{opacity:.5}
+#msg{min-height:18px;font-size:14px;color:var(--bad)}#msg.info{color:var(--mu)}
+</style></head><body><main>
+<div><img src="logo.png" alt="" width="84" height="84" style="display:block;margin:0 auto 10px;border-radius:20px"><h1>Cửa thông minh</h1><div class="mu" style="text-align:center;margin-top:4px">Đăng nhập để vào trang điều khiển</div></div>
+<form class="card" id="f" autocomplete="on">
+ <div class="lbl">Đăng nhập (tài khoản EMQX)</div>
+ <input type="text" id="user" placeholder="Tên đăng nhập" autocomplete="username" autocapitalize="none" autocorrect="off">
+ <input type="password" id="pass" placeholder="Mật khẩu" autocomplete="current-password">
+ <label class="chk"><input type="checkbox" id="remember"> Nhớ đăng nhập trên máy này</label>
+ <button type="submit" id="bLogin">Đăng nhập</button>
+ <div id="msg"></div>
+</form>
+<div class="mu" style="text-align:center">Phải đăng nhập mới dùng được cả Internet lẫn Bluetooth.</div>
+</main>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+<script>
+const URL_WS='wss://t98720d7.ala.asia-southeast1.emqxsl.com:8084/mqtt';
+const $=i=>document.getElementById(i);
+function msg(t,info){$('msg').textContent=t;$('msg').className=info?'info':''}
+function stored(){try{return{u:localStorage.getItem('mq_user')||sessionStorage.getItem('mq_user')||'',p:localStorage.getItem('mq_pass')||sessionStorage.getItem('mq_pass')||''}}catch(e){return{u:'',p:''}}}
+function store(u,p,remember){try{
+ ['mq_user','mq_pass'].forEach(k=>{localStorage.removeItem(k);sessionStorage.removeItem(k)});
+ const st=remember?localStorage:sessionStorage;st.setItem('mq_user',u);st.setItem('mq_pass',p)}catch(e){}}
+
+// Đã có tài khoản lưu sẵn thì vào thẳng trang chủ (trang chủ tự kiểm tra lại, sai thì quay về đây)
+(function(){const s=stored();
+ if(location.search.indexOf('err=1')>=0){msg('Sai tên đăng nhập hoặc mật khẩu. Đăng nhập lại.')}
+ else if(s.u&&s.p){location.replace('index.html');return}
+ try{const u=localStorage.getItem('mq_user');if(u)$('user').value=u}catch(e){}
+})();
+
+let busy=false;
+$('f').onsubmit=e=>{
+ e.preventDefault();if(busy)return;
+ if(typeof mqtt==='undefined'){msg('Không tải được thư viện. Kiểm tra Internet rồi tải lại trang.');return}
+ const u=$('user').value.trim(),p=$('pass').value;
+ if(!u||!p){msg('Nhập tên đăng nhập và mật khẩu');return}
+ busy=true;$('bLogin').disabled=true;msg('Đang đăng nhập...',true);
+ const cl=mqtt.connect(URL_WS,{username:u,password:p,clientId:'web-login-'+Math.random().toString(16).slice(2,10),reconnectPeriod:0,connectTimeout:8000,clean:true});
+ let done=false;
+ const fail=t=>{if(done)return;done=true;try{cl.end(true)}catch(e){}busy=false;$('bLogin').disabled=false;msg(t)};
+ cl.on('connect',()=>{if(done)return;done=true;store(u,p,$('remember').checked);try{cl.end(true)}catch(e){}location.replace('index.html')});
+ cl.on('error',er=>fail(/auth|authoriz|bad user|password/i.test(er.message)?'Sai tên đăng nhập hoặc mật khẩu':'Không kết nối được: '+er.message));
+ setTimeout(()=>fail('Không kết nối được (hết thời gian). Kiểm tra Internet.'),10000);
+};
+</script></body></html>
