@@ -55,6 +55,7 @@ constexpr unsigned long NUDGE_MS = 40;           // nhich tay ~10 do de chinh go
 // ----- Quet mat -----
 const char* ADMIN_PIN = "1234";            // PIN de dang ky/xoa guong mat, nen doi
 constexpr unsigned long FACE_HOLD_MS = 10000; // mo cua bang mat: 10 giay khong thay mat dung thi tu dong lai
+const char* FACES2_FILE = "/faces2.txt";     // mat nhan dien tren app Flutter: ten<TAB>cac so cach nhau dau phay
 const char* FACES_FILE = "/faces.txt";       // moi dong: ten<TAB>128 so cach nhau dau phay
 
 // Chan camera cua board ESP32-S3 WROOM CAM (giong Freenove / ESP32-S3-EYE)
@@ -330,6 +331,7 @@ const char* TOPIC_CMD = "cuathongminh/cmd";
 const char* TOPIC_STATE = "cuathongminh/state";
 const char* TOPIC_FRAME = "cuathongminh/frame";
 const char* TOPIC_FACES = "cuathongminh/faces";
+const char* TOPIC_FACES2 = "cuathongminh/faces2";   // ESP32 -> app: du lieu mat cua app
 const char* TOPIC_SCAN = "cuathongminh/scan";
 const char* TOPIC_REPLY = "cuathongminh/reply";
 constexpr unsigned long REMOTE_CAM_MS = 15000;   // trang khong xin anh 15 giay thi ngung gui (tiet kiem du lieu)
@@ -347,6 +349,9 @@ String facesJson();
 String readFaces();
 void writeFaces(const String& s);
 String removeFace(const String& all, const String& name);
+String readFaces2();
+void writeFaces2(const String& s);
+String faces2Json();
 
 String stateJson(bool online) {
   bool sta = WiFi.status() == WL_CONNECTED;
@@ -376,7 +381,10 @@ void mqttPublishState() {
   mqttSendStr(TOPIC_STATE, stateJson(true), true);
   lastMqttState = millis();
 }
-void mqttPublishFaces() { mqttSendStr(TOPIC_FACES, facesJson(), true); }
+void mqttPublishFaces() {
+  mqttSendStr(TOPIC_FACES, facesJson(), true);
+  mqttSendStr(TOPIC_FACES2, faces2Json(), true);
+}
 void mqttReply(const String& s) { mqttSendStr(TOPIC_REPLY, s, false); }
 
 void mqttOnMessage(char* topic, byte* payload, unsigned int len) {
@@ -423,6 +431,23 @@ void handleMqttCommand(String v) {
     String s = sep < 0 ? w : w.substring(0, sep), p = sep < 0 ? "" : w.substring(sep + 1);
     if (s.length()) { Serial.println("TU XA: nhan WiFi moi"); mqttReply("Da nhan WiFi \"" + s + "\", ESP32 dang noi..."); saveWifi(s, p); }
   }
+  else if (v.startsWith("FACE2ADD:")) {
+    // FACE2ADD:pin|ten|so,so,...  (mat do app Flutter nhan dien, cung danh sach nguoi voi web)
+    String rest = v.substring(9);
+    int a = rest.indexOf('|');
+    String pin = a < 0 ? "" : rest.substring(0, a);
+    if (pin != ADMIN_PIN) { mqttReply("{\"ok\":false,\"msg\":\"Sai ma PIN\"}"); return; }
+    String r2 = rest.substring(a + 1);
+    int b = r2.indexOf('|');
+    String name = b < 0 ? "" : r2.substring(0, b);
+    name.replace("\t", " "); name.replace("\n", " "); name.replace("\"", "");
+    String d = b < 0 ? "" : r2.substring(b + 1);
+    if (name.isEmpty() || d.length() < 400) { mqttReply("{\"ok\":false,\"msg\":\"Thieu ten hoac du lieu mat\"}"); return; }
+    writeFaces2(removeFace(readFaces2(), name) + name + "\t" + d + "\n");
+    Serial.printf("Da dang ky guong mat (app): %s\n", name.c_str());
+    mqttPublishFaces();
+    mqttReply(String("{\"ok\":true,\"msg\":\"Da luu ") + name + "\"}");
+  }
   else if (v.startsWith("FACEADD:") || v.startsWith("FACEDEL:")) {
     bool add = v.startsWith("FACEADD:");
     String rest = v.substring(8);
@@ -440,6 +465,7 @@ void handleMqttCommand(String v) {
       Serial.printf("Da dang ky guong mat (tu xa): %s\n", name.c_str());
     } else {
       writeFaces(removeFace(readFaces(), name));
+      writeFaces2(removeFace(readFaces2(), name));   // xoa nguoi nay o ca web lan app
     }
     mqttPublishFaces();
     mqttReply(String("{\"ok\":true,\"msg\":\"") + (add ? "Da luu " : "Da xoa ") + name + "\"}");
@@ -736,8 +762,63 @@ void writeFaces(const String& s) {
   f.close();
 }
 
+bool hasFaceName(const String& all, const String& name) {
+  return all.startsWith(name + "\t") || all.indexOf("\n" + name + "\t") >= 0;
+}
+
+String readFaces2() {
+  if (!fsOk || !LittleFS.exists(FACES2_FILE)) return "";
+  File f = LittleFS.open(FACES2_FILE, "r");
+  String s = f.readString();
+  f.close();
+  return s;
+}
+
+void writeFaces2(const String& s) {
+  File f = LittleFS.open(FACES2_FILE, "w");
+  f.print(s);
+  f.close();
+}
+
+// Danh sach cho web: mat cua web (co so lieu) + nguoi chi dang ky tren app (d rong) de hai ben thay chung 1 danh sach
 String facesJson() {
   String all = readFaces(), out = "[";
+  int start = 0; bool first = true;
+  while (start < (int)all.length()) {
+    int end = all.indexOf('\n', start);
+    if (end < 0) end = all.length();
+    String line = all.substring(start, end);
+    int tab = line.indexOf('\t');
+    if (tab > 0) {
+      if (!first) out += ",";
+      out += "{\"name\":\"" + line.substring(0, tab) + "\",\"d\":[" + line.substring(tab + 1) + "]}";
+      first = false;
+    }
+    start = end + 1;
+  }
+  String all2 = readFaces2();
+  start = 0;
+  while (start < (int)all2.length()) {
+    int end = all2.indexOf('\n', start);
+    if (end < 0) end = all2.length();
+    String line = all2.substring(start, end);
+    int tab = line.indexOf('\t');
+    if (tab > 0) {
+      String nm = line.substring(0, tab);
+      if (!hasFaceName(all, nm)) {
+        if (!first) out += ",";
+        out += "{\"name\":\"" + nm + "\",\"d\":[]}";
+        first = false;
+      }
+    }
+    start = end + 1;
+  }
+  return out + "]";
+}
+
+// Danh sach cho app: so lieu mat cua app (khong gui so lieu cua web)
+String faces2Json() {
+  String all = readFaces2(), out = "[";
   int start = 0; bool first = true;
   while (start < (int)all.length()) {
     int end = all.indexOf('\n', start);
@@ -836,6 +917,7 @@ void setupWeb() {
   server.on("/faces/del", HTTP_POST, []() {
     if (!checkPin()) return;
     writeFaces(removeFace(readFaces(), server.arg("name")));
+    writeFaces2(removeFace(readFaces2(), server.arg("name")));
     sendJson(200, "{\"ok\":true}");
   });
   server.on("/face/unlock", HTTP_POST, []() {
