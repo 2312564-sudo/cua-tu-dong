@@ -75,13 +75,17 @@ li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;b
 <div id="modal" hidden><div id="mbox"><h2 id="mtitle"></h2><p id="mtext"></p><button id="mclose">Đóng</button></div></div>
 <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/dist/face-api.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core@4.9.0/dist/tf-core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-backend-cpu@4.9.0/dist/tf-backend-cpu.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-tflite@0.0.1-alpha.10/dist/tf-tflite.min.js"></script>
 <script>
 // ===================== Cau hinh =====================
 const URL_WS='wss://t98720d7.ala.asia-southeast1.emqxsl.com:8084/mqtt';
-const T={cmd:'cuathongminh/cmd',state:'cuathongminh/state',frame:'cuathongminh/frame',faces:'cuathongminh/faces',scan:'cuathongminh/scan',reply:'cuathongminh/reply'};
+const T={cmd:'cuathongminh/cmd',state:'cuathongminh/state',frame:'cuathongminh/frame',faces:'cuathongminh/faces',faces2:'cuathongminh/faces2',scan:'cuathongminh/scan',reply:'cuathongminh/reply'};
 const BLE={svc:'6e400001-b5a3-f393-e0a9-e50e24dcca9e',cmd:'6e400002-b5a3-f393-e0a9-e50e24dcca9e',st:'6e400003-b5a3-f393-e0a9-e50e24dcca9e',scan:'6e400004-b5a3-f393-e0a9-e50e24dcca9e'};
-const MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model';
-const THRESH=0.42,NEED=3,COOLDOWN=8000,SAMPLES=5,MIN_PX=28;
+const MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model';   // chi dung de do vi tri mat va 2 mat
+const TFLITE_WASM='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-tflite@0.0.1-alpha.10/dist/',FACE_MODEL='mobilefacenet.tflite';   // MobileFaceNet: cung mo hinh voi app Android
+const THRESH=0.60,DIM=192,NEED=3,COOLDOWN=8000,SAMPLES=5,MIN_PX=28;
 const names={MO:'Đang mở',DONG:'Đang đóng','DANG MO':'Đang quay mở...','DANG DONG':'Đang quay đóng...'};
 const $=i=>document.getElementById(i);
 const log=m=>{$('log').textContent=new Date().toLocaleTimeString('vi-VN')+'  '+m+'\n'+$('log').textContent};
@@ -103,7 +107,7 @@ function login(){
  if(cli)cli.end(true);set('sSrv',false,'Internet (EMQX): đang đăng nhập...');
  cli=mqtt.connect(URL_WS,{username:u,password:p,clientId:'web-'+Math.random().toString(16).slice(2,10),reconnectPeriod:4000,connectTimeout:8000,clean:true});
  cli.on('connect',()=>{set('sSrv',true,'Internet (EMQX): đã đăng nhập');log('Đã đăng nhập EMQX');
-  cli.subscribe([T.state,T.frame,T.faces,T.scan,T.reply],{qos:0});send('FACES');refresh()});
+  cli.subscribe([T.state,T.frame,T.faces,T.faces2,T.scan,T.reply],{qos:0});send('FACES');refresh()});
  cli.on('reconnect',()=>set('sSrv',false,'Internet (EMQX): mất kết nối, đang nối lại...'));
  cli.on('offline',()=>{set('sSrv',false,'Internet (EMQX): mất Internet');refresh()});
  cli.on('error',e=>{if(/auth|authoriz|bad user|password/i.test(e.message)){logout('err=1')}else log('Lỗi EMQX: '+e.message)});
@@ -114,6 +118,7 @@ function onMqtt(t,m){
  const s=m.toString();
  if(t===T.state){let d;try{d=JSON.parse(s)}catch(e){return}espOnline=!!d.online;showEsp(d.door,d.ssid,d.ip,espOnline);refresh()}
  else if(t===T.faces){try{setFaces(JSON.parse(s))}catch(e){}}
+ else if(t===T.faces2){try{setVecs(JSON.parse(s))}catch(e){}}
  else if(t===T.scan){let d;try{d=JSON.parse(s)}catch(e){return}
   if(Array.isArray(d)){log('Nhận kết quả quét WiFi qua Internet');showNets(d)}else scanFail(d.error||'Quét WiFi lỗi')}
  else if(t===T.reply){let r;try{r=JSON.parse(s)}catch(e){r={ok:true,msg:s}}log(r.msg);if(onReply)onReply(r)}
@@ -211,22 +216,25 @@ $('bResetWifi').onclick=async()=>{
 
 // ===================== Quet mat (anh camera qua Internet) =====================
 const view=$('view'),vc=view.getContext('2d',{willReadFrequently:true}),ov=$('ov'),oc=ov.getContext('2d');
-const crop=document.createElement('canvas');crop.width=crop.height=224;const cc=crop.getContext('2d');
-let fmode='',faceReady=false,opt=null,cropOpt=null,matcher=null,hits={},lastUnlock=0,lastSeen=0,pinOk='',samples=[],lastShot=0,busy=false,camTimer=null,onReply=null,lastFrame=0,faceList=[];
+const crop=document.createElement('canvas');crop.width=crop.height=112;const cc=crop.getContext('2d',{willReadFrequently:true});
+let fmode='',faceReady=false,opt=null,fm=null,vecs={},hits={},lastUnlock=0,lastSeen=0,pinOk='',samples=[],lastShot=0,busy=false,camTimer=null,onReply=null,lastFrame=0,faceList=[];
 function banner(t,c){$('banner').textContent=t;$('banner').className=c||''}
-async function loadModels(){if(faceReady)return true;if(typeof faceapi==='undefined'){banner('Không tải được thư viện nhận diện','bad');return false}
- banner('Đang tải mô hình nhận diện (lần đầu khoảng 7 MB)...');
+async function loadModels(){if(faceReady)return true;if(typeof faceapi==='undefined'||typeof tflite==='undefined'||typeof tf==='undefined'){banner('Không tải được thư viện nhận diện','bad');return false}
+ banner('Đang tải mô hình nhận diện (lần đầu khoảng 8 MB)...');
  try{await faceapi.tf.setBackend('webgl');await faceapi.tf.ready();
-  await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL),faceapi.nets.faceRecognitionNet.loadFromUri(MODEL)]);
-  opt=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.3});cropOpt=new faceapi.TinyFaceDetectorOptions({inputSize:224,scoreThreshold:0.3});
-  faceReady=true;buildMatcher();return true}
+  await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),faceapi.nets.faceLandmark68TinyNet.loadFromUri(MODEL)]);
+  opt=new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.3});
+  await tf.setBackend('cpu');tflite.setWasmPath(TFLITE_WASM);fm=await tflite.loadTFLiteModel(FACE_MODEL);
+  faceReady=true;return true}
  catch(e){banner('Không tải được mô hình: '+e.message,'bad');return false}}
-function setFaces(f){faceList=f;$('list').innerHTML=f.length?'':'<li class="mu">Chưa có ai</li>';
- f.forEach(x=>{const li=document.createElement('li'),sp=document.createElement('span');sp.textContent=x.name;const b=document.createElement('button');b.className='r';b.textContent='Xóa';
-  b.onclick=()=>delFace(x.name);li.append(sp,b);$('list').appendChild(li)});buildMatcher()}
-function buildMatcher(){if(typeof faceapi==='undefined')return;
- const lab=faceList.filter(x=>x.d&&x.d.length>=128&&x.d.length%128==0).map(x=>{const ds=[];for(let i=0;i<x.d.length;i+=128)ds.push(new Float32Array(x.d.slice(i,i+128)));return new faceapi.LabeledFaceDescriptors(x.name,ds)});
- matcher=lab.length?new faceapi.FaceMatcher(lab,THRESH):null}
+function renderList(){$('list').innerHTML=faceList.length?'':'<li class="mu">Chưa có ai</li>';
+ faceList.forEach(x=>{const li=document.createElement('li'),sp=document.createElement('span');sp.textContent=x.name+(vecs[x.name]?'':' (chưa có mặt, cần đăng ký lại)');const b=document.createElement('button');b.className='r';b.textContent='Xóa';
+  b.onclick=()=>delFace(x.name);li.append(sp,b);$('list').appendChild(li)})}
+function setFaces(f){faceList=f;renderList()}
+// So lieu mat (192 so/vector, dung chung voi app): ESP32 gui qua kenh faces2
+function setVecs(f){vecs={};f.forEach(x=>{const d=x.d||[],vs=[];for(let i=0;i+DIM<=d.length;i+=DIM)vs.push(Float32Array.from(d.slice(i,i+DIM)));if(vs.length)vecs[x.name]=vs});renderList()}
+function dot(a,b){let s=0;for(let i=0;i<a.length;i++)s+=a[i]*b[i];return s}
+function l2(v){let n=0;for(let i=0;i<v.length;i++)n+=v[i]*v[i];n=Math.sqrt(n)||1;return v.map(x=>x/n)}
 function camOnEsp(){send('CAM',false);clearInterval(camTimer);camTimer=setInterval(()=>{if(!fmode)return;send('CAM',false);if(Date.now()-lastFrame>6000)$('finfo').textContent='Chưa nhận được ảnh. ESP32 có đang online không?'},5000)}
 function camOn(){stopLocal();if(camIsLocal()){startLocal();return}camOnEsp()}
 function camOff(){fmode='';clearInterval(camTimer);camTimer=null;stopLocal()}
@@ -271,29 +279,37 @@ $('bScanFace').onclick=startScanFace;$('bRegFace').onclick=startRegFace;
 $('bPin').onclick=()=>{const p=$('pin').value;if(!p)return;pinOk=p;beginReg()};  // PIN duoc ESP32 kiem tra khi luu
 $('bSave').onclick=()=>{const n=$('nm').value.trim();if(!n){banner('Nhập tên trước khi lưu','bad');return}
  onReply=r=>{onReply=null;if(r.ok){banner(r.msg+'. Chuyển sang quét thử','ok');$('regBox').hidden=true;setTimeout(startScanFace,1500)}else{banner(r.msg,'bad');if(/PIN/.test(r.msg)){pinOk='';$('pinBox').hidden=false}}};
- send('FACEADD:'+pinOk+'|'+n+'|'+samples.flat().map(v=>v.toFixed(4)).join(','),false);banner('Đang lưu...')};
+ {const mean=l2(samples[0].map((_,i)=>samples.reduce((a,v)=>a+v[i],0))),vs=[mean,samples[0],samples[Math.floor(SAMPLES/2)]];   // giong app: 3 vector gom trung binh, dau, giua
+ send('FACE2ADD:'+pinOk+'|'+n+'|'+vs.flat().map(v=>v.toFixed(3)).join(','),false)};banner('Đang lưu...')};
 function delFace(n){if(!pinOk){startRegFace();banner('Nhập PIN rồi bấm Xóa lại','warn');return}
  onReply=r=>{onReply=null;banner(r.msg,r.ok?'':'bad');if(!r.ok&&/PIN/.test(r.msg))pinOk=''};send('FACEDEL:'+pinOk+'|'+n,false)}
 function box(b,label,c){oc.clearRect(0,0,ov.width,ov.height);if(!b)return;oc.strokeStyle=c;oc.lineWidth=3;oc.strokeRect(b.x,b.y,b.width,b.height);
  if(label){oc.fillStyle=c;oc.font='bold 16px sans-serif';oc.fillText(label,b.x,Math.max(16,b.y-6))}}
-// Cat vung mat, phong to len 224x224 roi moi tinh dac trung (giong trang /face tren ESP32)
-async function describe(b){const m=Math.max(b.width,b.height)*1.6,cx=b.x+b.width/2,cy=b.y+b.height/2;cc.fillStyle='#000';cc.fillRect(0,0,224,224);
- cc.drawImage(view,cx-m/2,cy-m/2,m,m,0,0,224,224);return await faceapi.detectSingleFace(crop,cropOpt).withFaceLandmarks(true).withFaceDescriptor()}
+// Can chinh mat theo 2 mat (giong app): xoay cho 2 mat nam ngang, cat vuong 2.5 lan khoang cach 2 mat, thu ve 112x112 roi dua vao MobileFaceNet
+async function embed(lm){const P=lm.positions,eye=(a,b)=>{let x=0,y=0;for(let i=a;i<b;i++){x+=P[i].x;y+=P[i].y}return{x:x/(b-a),y:y/(b-a)}};
+ const le=eye(36,42),re=eye(42,48),dx=re.x-le.x,dy=re.y-le.y,th=Math.atan2(dy,dx),size=Math.hypot(dx,dy)*2.5,off=size*0.15;
+ const cx=(le.x+re.x)/2-off*Math.sin(th),cy=(le.y+re.y)/2+off*Math.cos(th);
+ cc.setTransform(1,0,0,1,0,0);cc.fillStyle='#000';cc.fillRect(0,0,112,112);
+ cc.translate(56,56);cc.rotate(-th);cc.scale(112/size,112/size);cc.translate(-cx,-cy);cc.drawImage(view,0,0);cc.setTransform(1,0,0,1,0,0);
+ const px=cc.getImageData(0,0,112,112).data,a=new Float32Array(112*112*3);
+ for(let i=0,j=0;i<px.length;i+=4){a[j++]=(px[i]-127.5)/127.5;a[j++]=(px[i+1]-127.5)/127.5;a[j++]=(px[i+2]-127.5)/127.5}
+ const t=tf.tensor(a,[1,112,112,3]),o=fm.predict(t),d=await o.data();t.dispose();o.dispose();return l2(Array.from(d))}
 function onFrame(buf){if(!fmode)return;lastFrame=Date.now();$('finfo').textContent='Ảnh camera qua Internet, 1 ảnh/giây';
  const url=URL.createObjectURL(new Blob([buf],{type:'image/jpeg'})),img=new Image();
  img.onload=async()=>{URL.revokeObjectURL(url);if(view.width!==img.width){view.width=ov.width=img.width;view.height=ov.height=img.height}vc.drawImage(img,0,0);
   if(!busy&&faceReady&&fmode){busy=true;try{await analyze()}catch(e){$('finfo').textContent='Lỗi: '+e.message}busy=false}};
  img.onerror=()=>URL.revokeObjectURL(url);img.src=url}
-async function analyze(){const det=await faceapi.detectSingleFace(view,opt);
+async function analyze(){const full=await faceapi.detectSingleFace(view,opt).withFaceLandmarks(true),det=full&&full.detection;
  if(!det){hits={};box(null);if(Date.now()-lastUnlock>3000)banner(fmode==='reg'?'Nhìn thẳng vào camera':'Không thấy mặt');return}
  const b=det.box;if(b.width<MIN_PX){box(b,'Lại gần hơn','#d9a400');banner('Lại gần camera hơn','warn');return}
- const f=await describe(b);if(!f){box(b,'Nhìn thẳng','#d9a400');return}
+ let f;try{f={descriptor:await embed(full.landmarks)}}catch(e){$('finfo').textContent='Lỗi mô hình: '+e.message;return}
  if(fmode==='reg'){box(b,'Đang chụp','#1f7a55');
-  if(samples.length<SAMPLES&&Date.now()-lastShot>900){samples.push(Array.from(f.descriptor));lastShot=Date.now();$('prog').style.width=(samples.length/SAMPLES*100)+'%';
+  if(samples.length<SAMPLES&&Date.now()-lastShot>900){samples.push(f.descriptor);lastShot=Date.now();$('prog').style.width=(samples.length/SAMPLES*100)+'%';
    banner('Đã chụp '+samples.length+'/'+SAMPLES+'. Nghiêng đầu nhẹ','warn');
    if(samples.length==SAMPLES){camOff();$('nameBox').hidden=false;$('regHelp').textContent='Chụp xong. Nhập tên rồi bấm Lưu.';banner('Chụp xong. Nhập tên và bấm Lưu','ok')}}return}
- if(!matcher){box(b,'','#d9a400');banner('Chưa có gương mặt nào. Bấm Đăng ký mặt','warn');return}
- const m=matcher.findBestMatch(f.descriptor);
+ if(!Object.keys(vecs).length){box(b,'','#d9a400');banner('Chưa có gương mặt nào. Bấm Đăng ký mặt','warn');return}
+ let best=-1,who='';for(const n in vecs)for(const v of vecs[n]){const sc=dot(f.descriptor,v);if(sc>best){best=sc;who=n}}
+ const m={label:best>=THRESH?who:'unknown',distance:1-best};
  if(m.label!=='unknown'){if(Date.now()-lastSeen>1000){lastSeen=Date.now();send('SEEN',false)}
   for(const k in hits)if(k!==m.label)delete hits[k];hits[m.label]=(hits[m.label]||0)+1;
   box(b,m.label+' '+Math.round((1-m.distance)*100)+'%','#1f7a55');if(Date.now()-lastUnlock>3000)banner('Nhận ra '+m.label,'ok');
