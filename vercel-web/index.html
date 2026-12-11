@@ -84,7 +84,7 @@ const URL_WS='wss://t98720d7.ala.asia-southeast1.emqxsl.com:8084/mqtt';
 const T={cmd:'cuathongminh/cmd',state:'cuathongminh/state',frame:'cuathongminh/frame',faces:'cuathongminh/faces',faces2:'cuathongminh/faces2',scan:'cuathongminh/scan',reply:'cuathongminh/reply'};
 const BLE={svc:'6e400001-b5a3-f393-e0a9-e50e24dcca9e',cmd:'6e400002-b5a3-f393-e0a9-e50e24dcca9e',st:'6e400003-b5a3-f393-e0a9-e50e24dcca9e',scan:'6e400004-b5a3-f393-e0a9-e50e24dcca9e'};
 const MODEL='https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.13/model';   // chi dung de do vi tri mat va 2 mat
-const TFLITE_WASM='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-tflite@0.0.1-alpha.10/dist/',FACE_MODEL='mobilefacenet.tflite';   // MobileFaceNet: cung mo hinh voi app Android
+const TFLITE_WASM='https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-tflite@0.0.1-alpha.10/wasm/',FACE_MODEL='mobilefacenet.tflite';   // MobileFaceNet: cung mo hinh voi app Android
 const THRESH=0.60,DIM=192,NEED=3,COOLDOWN=8000,SAMPLES=5,MIN_PX=28;
 const names={MO:'Đang mở',DONG:'Đang đóng','DANG MO':'Đang quay mở...','DANG DONG':'Đang quay đóng...'};
 const $=i=>document.getElementById(i);
